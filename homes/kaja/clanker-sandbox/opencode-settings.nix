@@ -104,7 +104,10 @@
         ];
       };
     };
-    "plugin" = [ "opencode-mem" "@simonwjackson/opencode-direnv" ];
+    "plugin" = [
+      "opencode-mem"
+      "@simonwjackson/opencode-direnv"
+    ];
     "permission" = {
       "*" = "allow";
     };

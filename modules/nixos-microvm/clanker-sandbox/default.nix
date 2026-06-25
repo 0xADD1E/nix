@@ -18,10 +18,15 @@ let runAsUser = "kaja"; in {
     environment = {
       OPENCODE_SERVER_PASSWORD = "opencode";
     };
-    path = [ "/home/${runAsUser}/.nix-profile/bin" "/run/current-system/sw/bin/nix" ];
+    path = [
+      "/home/${runAsUser}/.nix-profile"
+      "/run/current-system/sw"
+      pkgs.git
+      pkgs.direnv
+    ];
     serviceConfig = {
       User = runAsUser;
-      ExecStart = "${pkgs.opencode}/bin/opencode serve --hostname 0.0.0.0";
+      ExecStart = "${pkgs.bash}/bin/bash -c 'opencode serve --hostname 0.0.0.0'";
     };
   };
 
