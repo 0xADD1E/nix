@@ -11,6 +11,15 @@
         RequestTTY = "force";
         User = "kaja";
       };
+      "rhubarb" = {
+        HostName = "rhubarb.ma5.whatthe.blue";
+        User = "kaja";
+      };
+      "polyus" = {
+        HostName = "10.42.69.107";
+        ProxyJump = "rhubarb";
+        User = "root";
+      };
       "pinkiepie.stripedsocks.dev" = {
         User = "root";
         Port = 18;
