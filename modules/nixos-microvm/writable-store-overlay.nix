@@ -45,6 +45,16 @@ let
   rwStore = "/nix/.rw-store";
   roVarDB = "/nix/.ro-var-nix-db";
   rwVarDB = "/nix/.rw-var-nix-db";
+  rwScratchPaths = [
+    "/home/kaja/.config/opencode/node_modules"
+    "/home/kaja/.cargo"
+    "/home/kaja/.npm"
+    "/home/kaja/.nuget"
+  ];
+  userOwnedScratches = [
+    "/home/kaja/.config"
+    "/home/kaja/.config/opencode"
+  ];
 in
 {
   config = {
@@ -53,6 +63,7 @@ in
       preStart = ''
         rm -f nix-store-overlay.img
         rm -f nix-var-overlay.img
+        rm -f rw-scratch-paths.img
       '';
       shares = [
         # Host nix store share
@@ -73,12 +84,17 @@ in
         {
           image = "nix-store-overlay.img";
           mountPoint = rwStore;
-          size = 8 * 1024;
+          size = 32 * 1024;
         }
         {
           image = "nix-var-overlay.img";
           mountPoint = rwVarDB;
           size = 1 * 1024;
+        }
+        {
+          image = "rw-scratch-paths.img";
+          mountPoint = "/scratchdisk";
+          size = 2 * 1024;
         }
       ];
     };
@@ -101,6 +117,22 @@ in
     #      Type = "oneshot";
     #    };
     #  };
+    systemd.services.scratchdisk-paths = {
+      unitConfig = {
+        DefaultDependencies = false;
+        RequiresMountsFor = "/scratchdisk";
+      };
+      serviceConfig = {
+        Type = "oneshot";
+      };
+      script = lib.strings.join "\n" (
+        (map (path: "mkdir -p ${path} && chown kaja:users ${path}") userOwnedScratches) ++
+        (map (path: "mkdir -p ${path} /scratchdisk${path} && chown kaja:users ${path} /scratchdisk${path}") rwScratchPaths)
+      );
+      #script = ''
+      #  chown -R kaja:users /scratchdisk
+      #'';
+    };
 
     fileSystems = {
       ${roVarDB} = {
@@ -127,7 +159,12 @@ in
           "/nix/.rw-var-nix-db"
         ];
       };
-    };
+    } // (lib.genAttrs rwScratchPaths (path: {
+      depends = [ "/scratchdisk" ];
+      device = "/scratchdisk${path}";
+      fsType = "none";
+      options = [ "bind" "x-systemd.requires=scratchdisk-paths.service" ];
+    }));
     systemd.mounts = [{
       what = "db";
       where = "/nix/var/nix/db";

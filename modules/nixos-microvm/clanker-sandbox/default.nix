@@ -1,4 +1,4 @@
-{ myModulesRoot, pkgs, ... }:
+{ lib, config, myModulesRoot, pkgs, unstablePkgs, ... }:
 let runAsUser = "kaja"; in {
   imports = [
     "${myModulesRoot}/nixos-baseline"
@@ -8,7 +8,7 @@ let runAsUser = "kaja"; in {
     enabledUsers = [ "${runAsUser}" ];
   };
   environment.systemPackages = [
-    pkgs.opencode
+    unstablePkgs.opencode
   ];
   systemd.services.opencode = {
     description = "OpenCode Clanker Manager";
@@ -17,16 +17,18 @@ let runAsUser = "kaja"; in {
     wantedBy = [ "multi-user.target" ];
     environment = {
       OPENCODE_SERVER_PASSWORD = "opencode";
+      NIX_PATH = (lib.concatStringsSep ":" config.nix.nixPath);
     };
     path = [
       "/home/${runAsUser}/.nix-profile"
       "/run/current-system/sw"
       pkgs.git
       pkgs.direnv
+      pkgs.nodejs
     ];
     serviceConfig = {
       User = runAsUser;
-      ExecStart = "${pkgs.bash}/bin/bash -c 'opencode serve --hostname 0.0.0.0'";
+      ExecStart = "${pkgs.bash}/bin/bash -c 'opencode serve --hostname 0.0.0.0 --print-logs'";
     };
   };
 

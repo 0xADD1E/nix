@@ -106,7 +106,7 @@
     };
     "plugin" = [
       "opencode-mem"
-      "@simonwjackson/opencode-direnv"
+      "opencode-direnv"
     ];
     "permission" = {
       "*" = "allow";

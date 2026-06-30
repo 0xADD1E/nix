@@ -11,14 +11,19 @@
         (import myHomesRoot).homeSetup
       ];
       config = {
-        users.users.root.password = "toor";
-        users.users.kaja.password = "kaja";
+        users.users.root.openssh.authorizedKeys.keys = [ "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILR333OUubuS2wE5PuvJz5HRlxyM0zfcVfOsrRGn1iKs kaja@fluttershy" ];
+        users.users.kaja = {
+          password = "kaja";
+          openssh.authorizedKeys.keys = [ "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILR333OUubuS2wE5PuvJz5HRlxyM0zfcVfOsrRGn1iKs kaja@fluttershy" ];
+        };
+
         services.openssh.settings.PermitRootLogin = "yes";
         microvm = {
           #graphics.enable=true;
           #hypervisor = "cloud-hypervisor";
           hypervisor = "qemu";
           qemu.machine = "q35";
+          vcpu = 2;
           hotplugMem = 32 * 1024; #8GB
           vsock = {
             cid = 3;
