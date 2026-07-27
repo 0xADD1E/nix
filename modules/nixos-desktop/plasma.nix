@@ -2,7 +2,6 @@
   services.displayManager.sddm.enable = lib.mkDefault true;
   services.desktopManager.plasma6.enable = true;
   environment.plasma6.excludePackages = with pkgs.kdePackages;[
-    baloo
     milou
     drkonqi
     elisa
@@ -10,6 +9,14 @@
   ];
   environment.systemPackages = [
     pkgs.kdePackages.konqueror
+
+    # Nextcloud Auth
+    pkgs.kdePackages.kaccounts-providers
+    pkgs.kdePackages.kaccounts-integration
+    pkgs.kdePackages.qtwebengine
+    pkgs.nextcloud-client
+    pkgs.kdePackages.signond
+    pkgs.kdePackages.signon-kwallet-extension
 
     pkgs.kdePackages.kleopatra
     pkgs.pinentry-all
