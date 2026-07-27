@@ -10,6 +10,9 @@
   ];
   environment.systemPackages = [
     pkgs.kdePackages.konqueror
+
+    pkgs.kdePackages.kleopatra
+    pkgs.pinentry-all
   ];
   programs.kdeconnect.enable = true;
 }
