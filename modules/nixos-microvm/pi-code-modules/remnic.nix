@@ -3,8 +3,8 @@
 , fetchFromGitHub
 , fetchPnpmDeps
 , makeWrapper
-, nodejs_22
-, pnpm_11
+, nodejs
+, pnpm
 , pnpmConfigHook
 , python3
 , gcc
@@ -23,8 +23,7 @@ let
 
   pnpmDeps = fetchPnpmDeps {
     pname = "remnic";
-    inherit src;
-    pnpm = pnpm_11;
+    inherit src pnpm;
     fetcherVersion = 4;
     hash = "sha256-ApJDn5pxCB+kkvrI2qB1GEKwXrC//ppCGmZex5S26mk=";
     pnpmInstallFlags = [ "--config.auto-install-peers=false" ];
@@ -35,8 +34,8 @@ stdenv.mkDerivation (finalAttrs: {
   inherit version src;
 
   nativeBuildInputs = [
-    nodejs_22
-    pnpm_11
+    nodejs
+    pnpm
     pnpmConfigHook
     python3
     gcc
@@ -137,19 +136,19 @@ stdenv.mkDerivation (finalAttrs: {
     mkdir -p "$out/bin"
     for bin in "$out/lib/remnic/bin"/*; do
       base=$(basename "$bin")
-      makeWrapper "${nodejs_22}/bin/node" "$out/bin/$base" \
+      makeWrapper "${nodejs}/bin/node" "$out/bin/$base" \
         --add-flags "$bin"
     done
 
     # Install the standalone server binary (ESM, needs full packages/ on disk
     # for workspace imports). Wrap it so node is on PATH and CWD is set.
     if [ -f packages/remnic-server/bin/remnic-server.js ]; then
-      makeWrapper "${nodejs_22}/bin/node" "$out/bin/remnic-server" \
+      makeWrapper "${nodejs}/bin/node" "$out/bin/remnic-server" \
         --add-flags "" \
         --add-flags "$out/packages/remnic-server/bin/remnic-server.js"
     fi
     if [ -f packages/remnic-server/bin/engram-server.js ]; then
-      makeWrapper "${nodejs_22}/bin/node" "$out/bin/engram-server" \
+      makeWrapper "${nodejs}/bin/node" "$out/bin/engram-server" \
         --add-flags "" \
         --add-flags "$out/packages/remnic-server/bin/engram-server.js"
     fi

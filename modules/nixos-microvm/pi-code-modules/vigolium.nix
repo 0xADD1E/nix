@@ -1,0 +1,168 @@
+{ lib
+, buildGoModule
+, buildNpmPackage
+, fetchFromGitHub
+, bun
+,
+}:
+
+let
+  pname = "vigolium";
+  version = "0.3.5";
+
+  src = fetchFromGitHub {
+    owner = "vigolium";
+    repo = "vigolium";
+    rev = "v${version}";
+    sha256 = "sha256-TlH9ioetldvTIztcqpHcRy2fGFc9WfTcX2lsUDezeBU=";
+  };
+
+  # Pre-generated package-lock.json (npm v3) for platform/vigolium-audit/.
+  # The audit project ships only a bun.lock (which buildNpmPackage can't
+  # parse); this lockfile was generated from package.json via
+  # `npm install --package-lock-only` so buildNpmPackage's npmDeps
+  # derivation can pre-fetch all dependencies reproducibly.
+  npmLockfile = ./vigolium-audit-package-lock.json;
+
+  # ---------------------------------------------------------------------------
+  # vigolium-audit harness (embedded)
+  # ---------------------------------------------------------------------------
+  # The autonomous agentic security-audit engine lives in
+  # platform/vigolium-audit/ — a TypeScript/Bun project whose CLI drives
+  # Claude Code and OpenAI Codex through a multi-agent audit pipeline
+  # (advisory gathering → candidate surfacing → attack-path debatability →
+  # false-positive elimination → exploitability verdicts).
+  #
+  # Upstream ships the `_bin/vigolium-audit` binary in the .gitignore; it is
+  # built via `bun run build` (build.ts) and staged into
+  # pkg/audit/bin/_bin/vigolium-audit, which pkg/audit/bin/embed.go picks up
+  # via `//go:embed all:_bin`. This derivation reproduces that build so the
+  # audit engine is embedded into the Go binary instead of the empty
+  # .gitkeep stub, making `vigolium audit` / `vigolium agent …` functional
+  # out of the box.
+  #
+  # Dependency handling: `bun install` cannot reach the npm registry from
+  # the Nix sandbox (bun's HTTP client is blocked), but `npm` works fine.
+  # We therefore use buildNpmPackage — whose npmDeps derivation pre-fetches
+  # every npm package into a hashed, reproducible cache — and copy the
+  # pre-generated package-lock.json into the source tree during postPatch.
+  # The npmConfigHook (a postPatchHook) then installs node_modules from the
+  # cache, and our custom buildPhase compiles with `bun build --compile`,
+  # which only reads from node_modules (no network needed).
+  # ---------------------------------------------------------------------------
+  vigoliumAudit = buildNpmPackage {
+    pname = "vigolium-audit";
+    version = "embedded";
+
+    src = "${src}/platform/vigolium-audit";
+
+    # Hash of the npmDeps (pre-fetched node_modules) cache.  Determined by
+    # building once with lib.fakeSha256 and copying the reported hash.
+    npmDepsHash = "sha256-0kZS0UCMW0kiGmx4Dz1sZgblBIoYgM3pSk/TGacvr6g=";
+
+    # buildNpmPackage nativelyBuildInputs npm+nodejs; add bun for the
+    # actual compilation step.
+    nativeBuildInputs = [ bun ];
+
+    # The audit project ships only bun.lock, not package-lock.json.
+    # Copy the pre-generated lockfile from the project source tree so
+    # npmConfigHook's consistency check against npmDeps passes.
+    # This runs in postPatch, before npmConfigHook (a postPatchHook).
+    postPatch = ''
+      cp ${npmLockfile} ./package-lock.json
+    '';
+
+    # Override the build phase: skip `npm run build` and compile the
+    # standalone binary with bun instead.  node_modules is already
+    # populated by npmConfigHook from the cached npmDeps.
+    buildPhase = ''
+      runHook preBuild
+
+      # Generate SDK-neutral content variants from the Markdown sources
+      # and the bundled content JSON. Both are consumed at compile time
+      # by content-loader.ts so the standalone binary is self-contained.
+      # transform-content.ts → src/content/sdk-variants/ (neutralises
+      #   Claude-Code-flavoured markup for the codex CLI)
+      # bundle-content.ts    → src/content-bundle.json (single JSON blob
+      #   imported at compile time so the standalone binary is self-contained)
+      bun run scripts/transform-content.ts
+      bun run scripts/bundle-content.ts
+
+      # Detect the host platform.  bun --compile --target can only emit
+      # binaries for the current OS/arch — it cannot cross-compile, which
+      # matches the single-host-blob go:embed model.
+      arch=$(uname -m)
+      os=$(uname -s | tr '[:upper:]' '[:lower:]')
+      case "$arch" in
+        x86_64)  arch=x64   ;;
+        aarch64) arch=arm64 ;;
+        *)       echo "unsupported arch: $arch"; exit 1 ;;
+      esac
+
+      if [ "$os" != "linux" ] && [ "$os" != "darwin" ]; then
+        echo "unsupported os: $os"; exit 1
+      fi
+
+      mkdir -p dist
+      VIGOLIUM_AUDIT_BUILD_NO_INSTALL=1 \
+        bun build --compile \
+          --target=bun-"$os"-"$arch" \
+          src/index.ts \
+          --outfile=dist/vigolium-audit-"$os"-"$arch"
+
+      runHook postBuild
+    '';
+
+    # Override the install phase: copy the compiled binary to $out.
+    installPhase = ''
+      runHook preInstall
+      mkdir -p "$out"
+      cp dist/vigolium-audit-* "$out/vigolium-audit"
+      chmod +x "$out/vigolium-audit"
+      runHook postInstall
+    '';
+
+    meta = with lib; {
+      description = "vigolium-audit: autonomous agentic security audit harness (embedded into vigolium)";
+      platforms = platforms.linux ++ platforms.darwin;
+    };
+  };
+
+in
+buildGoModule (finalAttrs: {
+  pname = "vigolium";
+  version = "0.3.5";
+
+  src = src;
+
+  # The audit harness is built separately above and staged into the
+  # go:embed path before the Go build proceeds.
+  preBuild = ''
+    mkdir -p pkg/audit/bin/_bin
+    cp ${vigoliumAudit}/vigolium-audit pkg/audit/bin/_bin/vigolium-audit
+  '';
+
+  vendorHash = "sha256-wuKZDV/nL8bMZJbOIVRYuOAXxcbMA41vaxqCDQzxpv0=";
+
+  # Use jstangle_stub to skip embedding the jstangle host-helper binaries
+  # (~100 MB, built via bun from platform/jstangle/). The stub makes
+  # jstangle-dependent code paths fall back gracefully at runtime.
+  tags = [ "jstangle_stub" ];
+
+  ldflags = [
+    "-s"
+    "-w"
+    "-X" "github.com/vigolium/vigolium/pkg/cli.Version=v${finalAttrs.version}"
+  ];
+
+  doCheck = false;
+
+  meta = with lib; {
+    description = "High-fidelity web vulnerability scanner with native and agentic AI scanning";
+    homepage = "https://github.com/vigolium/vigolium";
+    changelog = "https://github.com/vigolium/vigolium/blob/v${finalAttrs.version}/CHANGELOG.md";
+    license = licenses.agpl3Plus;
+    platforms = platforms.linux ++ platforms.darwin;
+    mainProgram = "vigolium";
+  };
+})

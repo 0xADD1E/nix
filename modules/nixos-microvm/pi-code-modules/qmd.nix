@@ -1,7 +1,7 @@
 { lib
 , buildNpmPackage
 , fetchFromGitHub
-, nodejs_22
+, nodejs
 , python3
 , gcc
 , gnumake
@@ -25,11 +25,9 @@ let
 in
 buildNpmPackage {
   pname = "qmd";
-  inherit version;
+  inherit version nodejs;
 
   src = repoSrc;
-
-  nodejs = nodejs_22;
 
   nativeBuildInputs = [
     python3

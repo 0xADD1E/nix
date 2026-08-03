@@ -7,7 +7,7 @@
  *
  *   services.remnic = {
  *     enable = true;
- *     package = pkgs.callPackage ./remnic.nix { nodejs_22 = pkgs.nodejs_22; };
+ *     package = pkgs.callPackage ./remnic.nix { };
  *     authToken = "your-secret-token";
  *     port = 4318;
  *     host = "127.0.0.1";
@@ -29,7 +29,7 @@ in
 
     package = mkOption {
       type = types.package;
-      defaultText = literalMD "``pkgs.callPackage ./remnic.nix { nodejs_22 = pkgs.nodejs_22; }``";
+      defaultText = literalMD "``pkgs.callPackage ./remnic.nix { }``";
       description = ''
         The remnic package to use. Should expose ``$out/bin/remnic-server``.
       '';

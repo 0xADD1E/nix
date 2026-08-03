@@ -17,8 +17,6 @@ buildGoModule {
   pname = "excel-mcp-server";
   inherit version src;
 
-  # vendorHash computed via:
-  #   nix build .#excel-mcp-server  (with vendorHash = "dummy" first)
   vendorHash = "sha256-LHAarv4u0serc13Go1cTmBYFhWJPL3mBfxHnSimAwRs=";
 
   ldflags = [
