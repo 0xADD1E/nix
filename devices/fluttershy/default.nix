@@ -1,8 +1,9 @@
-{ config, inputs, lib, pkgs, myModulesRoot, ... }: {
+{ config, inputs, lib, pkgs, unstablePkgs, myModulesRoot, ... }: {
   imports = [
     "${myModulesRoot}/nixos-baseline"
     "${myModulesRoot}/nixos-laptop"
-    "${myModulesRoot}/nixos-microvm"
+    "${myModulesRoot}/gaming"
+    "${myModulesRoot}/nixos-clanker-sandbox"
     ./hardware-configuration.nix
     ./hardware-extras.nix
   ];
@@ -12,4 +13,7 @@
     enabledUsers = [ "kaja" ];
   };
 
+  environment.systemPackages = [
+    unstablePkgs.llama-cpp-rocm
+  ];
 }
