@@ -77,29 +77,34 @@ in
       serviceConfig = {
         Type = "simple";
         User = "kaja";
-        
+
         # Vigolium opens many concurrent connections
         LimitNOFILE = 65536;
         LimitNPROC = 4096;
       };
 
-      environment = {
-      };
+      environment = { };
 
-      script = let
-        authFlags = if cfg.apiKey != null then [ ] else [ "--no-auth" ];
-        verbosityFlags = if cfg.logLevel == "debug" then [ "-v" ] else [ ];
-        allFlags = [
-          "--host" cfg.host
-          "--service-port" (toString cfg.port)
-          "--no-auth"
-        ] ++ authFlags ++ verbosityFlags ++ cfg.extraOptions;
-        flagsStr = lib.concatStringsSep " " (map (f:
-          if lib.hasInfix " " f then "\"${f}\"" else f
-        ) allFlags);
-      in ''
-        ${cfg.package}/bin/vigolium server ${flagsStr}
-      '';
+      script =
+        let
+          authFlags = if cfg.apiKey != null then [ ] else [ "--no-auth" ];
+          verbosityFlags = if cfg.logLevel == "debug" then [ "-v" ] else [ ];
+          allFlags = [
+            "--host"
+            cfg.host
+            "--service-port"
+            (toString cfg.port)
+            "--no-auth"
+          ] ++ authFlags ++ verbosityFlags ++ cfg.extraOptions;
+          flagsStr = lib.concatStringsSep " " (map
+            (f:
+              if lib.hasInfix " " f then "\"${f}\"" else f
+            )
+            allFlags);
+        in
+        ''
+          ${cfg.package}/bin/vigolium server ${flagsStr}
+        '';
     };
 
     networking.firewall = lib.mkIf cfg.openFirewall {

@@ -152,7 +152,8 @@ buildGoModule (finalAttrs: {
   ldflags = [
     "-s"
     "-w"
-    "-X" "github.com/vigolium/vigolium/pkg/cli.Version=v${finalAttrs.version}"
+    "-X"
+    "github.com/vigolium/vigolium/pkg/cli.Version=v${finalAttrs.version}"
   ];
 
   doCheck = false;
