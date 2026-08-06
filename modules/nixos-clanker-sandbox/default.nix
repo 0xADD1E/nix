@@ -1,4 +1,13 @@
-{ inputs, pkgs, unstablePkgs, x86Pkgs, myFlakeRoot, myModulesRoot, myHomesRoot, myOverlaysRoot, system, kind, config, ... }: {
+{ inputs, config, pkgs, unstablePkgs, ... }:
+let
+  clankerPackages = {
+    piweb = pkgs.callPackage ./pi-code-modules/pi-web.nix { };
+    qmd = pkgs.callPackage ./pi-code-modules/qmd.nix { };
+    vigolium = pkgs.callPackage ./pi-code-modules/vigolium.nix { };
+    excel-mcp-server = pkgs.callPackage ./pi-code-modules/excel-mcp-server.nix { };
+  };
+in
+{
   containers.clanker-sandbox = {
     ephemeral = true;
     autoStart = true;
@@ -11,18 +20,65 @@
       "/home/kaja/.vigolium" = { hostPath = "/home/kaja/Documents/Sandbox/.vigolium"; isReadOnly = false; };
       "/home/kaja/.cache" = { hostPath = "/home/kaja/Documents/Sandbox/.cache"; isReadOnly = false; };
     };
-    #flake = "${myFlakeRoot}";
-    config = { pkgs, ... }: {
+    config = { pkgs, lib, ... }: {
+      # Nix Setup
       boot.isNspawnContainer = true;
       console.enable = true;
       nix.nixPath = config.nix.nixPath;
+      system.stateVersion = "26.05";
+      nix.package = pkgs.lixPackageSets.stable.lix;
+      nix.settings.experimental-features = [ "nix-command" "flakes" ];
+      programs.nix-ld.enable = true;
+      nixpkgs.config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "claude-code" ];
+      nix.settings.trusted-users = [ "kaja" ];
+      users.users.kaja = {
+        description = "Karolina Liskova";
+        extraGroups = [ "wheel" ];
+        isNormalUser = true;
+        password = "kaja";
+      };
+
+      # Clanker Tools
       imports = [
-        (import ./pi-code.nix)
+        (import ./pi-code-modules/pi-web-service.nix)
+        (import ./pi-code-modules/vigolium-service.nix)
       ];
+      services.piweb = {
+        enable = true;
+        port = 8504;
+        package = clankerPackages.piweb;
+      };
+      services.vigolium = {
+        enable = true;
+        port = 9002;
+        package = clankerPackages.vigolium;
+        #host = "0.0.0.0";
+        #extraOptions = [ "--scan-on-receive"  ];
+      };
+
       environment.systemPackages = [
         unstablePkgs.pi-coding-agent
+        clankerPackages.piweb
+        clankerPackages.qmd
+        clankerPackages.vigolium
+        clankerPackages.excel-mcp-server
+        # For login
+        pkgs.claude-code
+      ] ++ [
+        # Extensions & Dev Tools
+        pkgs.nodejs
+        pkgs.direnv
+        pkgs.xxd
+        pkgs.python3
+        pkgs.git
+        pkgs.jq
+        pkgs.htop
+        pkgs.curlFull
+        pkgs.watch
+        pkgs.file
+        pkgs.neovim
+        pkgs.findutils
       ];
-
     };
   };
 }

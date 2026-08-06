@@ -62,7 +62,7 @@ in
 
     openFirewall = lib.mkOption {
       type = lib.types.bool;
-      default = false;
+      default = true;
       description = "Whether to open the firewall port for the Vigolium server";
     };
   };
@@ -94,7 +94,6 @@ in
             cfg.host
             "--service-port"
             (toString cfg.port)
-            "--no-auth"
           ] ++ authFlags ++ verbosityFlags ++ cfg.extraOptions;
           flagsStr = lib.concatStringsSep " " (map
             (f:
