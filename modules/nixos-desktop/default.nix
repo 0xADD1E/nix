@@ -54,13 +54,11 @@
   };
   services.cockpit = {
     enable = true;
-    #openFirewall=true;
     allowed-origins = [ "localhost" ];
-    settings = {
-      WebService = {
-        AllowUnencrypted = true;
-      };
-    };
+    plugins = [
+      pkgs.cockpit-machines
+      pkgs.cockpit-files
+    ];
     #TODO: Extra modules like https://fictionbecomesfact.com/notes/cockpit-machines-nixos-setup/ ?
   };
 
