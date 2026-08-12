@@ -66,6 +66,9 @@ in
         pkgs.claude-code
       ] ++ [
         # Extensions & Dev Tools
+        pkgs.agent-browser
+        pkgs.chromium
+        pkgs.bun
         pkgs.nodejs
         pkgs.direnv
         pkgs.xxd
@@ -79,6 +82,8 @@ in
         pkgs.neovim
         pkgs.findutils
       ];
+
+      programs.direnv.enable = true;
     };
   };
 }

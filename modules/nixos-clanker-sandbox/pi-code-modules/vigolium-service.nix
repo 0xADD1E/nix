@@ -71,8 +71,8 @@ in
     systemd.services.vigolium = {
       description = "Vigolium Vulnerability Scanner Server";
       after = [ "network.target" ];
-
       wantedBy = [ "multi-user.target" ];
+      path = [ "/run/current-system/sw" ];
 
       serviceConfig = {
         Type = "simple";
@@ -102,7 +102,7 @@ in
             allFlags);
         in
         ''
-          ${cfg.package}/bin/vigolium server ${flagsStr}
+          ${pkgs.bash}/bin/bash -c "${cfg.package}/bin/vigolium server ${flagsStr}"
         '';
     };
 
