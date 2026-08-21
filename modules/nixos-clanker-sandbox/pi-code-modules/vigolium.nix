@@ -2,6 +2,7 @@
 , buildGoModule
 , buildNpmPackage
 , fetchFromGitHub
+, makeShellWrapper
 , bun
 ,
 }:
@@ -157,6 +158,13 @@ buildGoModule (finalAttrs: {
   ];
 
   doCheck = false;
+
+  # Default PI_CODING_AGENT_DIR to $HOME/.vigolium/pi-agent. 
+  nativeBuildInputs = [ makeShellWrapper ]; 
+  postFixup = ''
+    wrapProgram "$out/bin/vigolium" \
+      --run '[ -n "$PI_CODING_AGENT_DIR" ] || export PI_CODING_AGENT_DIR="$HOME/.vigolium/pi-agent"'
+  '';
 
   meta = with lib; {
     description = "High-fidelity web vulnerability scanner with native and agentic AI scanning";

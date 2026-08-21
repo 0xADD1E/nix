@@ -77,13 +77,7 @@ in
       serviceConfig = {
         Type = "simple";
         User = "kaja";
-
-        # Vigolium opens many concurrent connections
-        LimitNOFILE = 65536;
-        LimitNPROC = 4096;
       };
-
-      environment = { };
 
       script =
         let

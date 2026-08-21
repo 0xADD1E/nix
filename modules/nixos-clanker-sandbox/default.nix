@@ -75,6 +75,7 @@ in
         pkgs.python3
         pkgs.git
         pkgs.jq
+        pkgs.ripgrep
         pkgs.htop
         pkgs.curlFull
         pkgs.watch
