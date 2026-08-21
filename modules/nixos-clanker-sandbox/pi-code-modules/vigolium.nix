@@ -163,7 +163,7 @@ buildGoModule (finalAttrs: {
   nativeBuildInputs = [ makeShellWrapper ]; 
   postFixup = ''
     wrapProgram "$out/bin/vigolium" \
-      --run '[ -n "$PI_CODING_AGENT_DIR" ] || export PI_CODING_AGENT_DIR="$HOME/.vigolium/pi-agent"'
+      --run '[ -n "$PI_CODING_AGENT_DIR" ] || export PI_CODING_AGENT_DIR="$HOME/.vigolium/pi/agent" && [ -n "$PIOLIUM_HOME" ] || export PIOLIUM_HOME="$HOME/.vigolium/pi"'
   '';
 
   meta = with lib; {
