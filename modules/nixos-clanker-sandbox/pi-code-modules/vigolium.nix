@@ -25,6 +25,17 @@ let
   # derivation can pre-fetch all dependencies reproducibly.
   npmLockfile = ./vigolium-audit-package-lock.json;
 
+  # Same treatment for platform/jstangle/ (ships only bun.lock). Two files are
+  # needed because jstangle's package.json contains npm `overrides` that pin
+  # the @babel/* packages to exact versions while its direct dependencies use
+  # ranges (e.g. "^7.29.7") — npm refuses to generate a lockfile for that
+  # combination (EOVERRIDE). jstanglePkgJson is the package.json with those
+  # five direct deps pinned to the exact override versions; the lockfile was
+  # generated from that file, so both are copied in postPatch to keep
+  # package.json and package-lock.json in sync for `npm ci`.
+  jstanglePkgJson = ./vigolium-jstangle-package.json;
+  jstangleLockfile = ./vigolium-jstangle-package-lock.json;
+
   # ---------------------------------------------------------------------------
   # vigolium-audit harness (embedded)
   # ---------------------------------------------------------------------------
@@ -129,6 +140,92 @@ let
     };
   };
 
+  # ---------------------------------------------------------------------------
+  # jstangle host helper (embedded)
+  # ---------------------------------------------------------------------------
+  # The JavaScript intelligence engine (deobfuscate/beautify/AST-parse JS
+  # bundles to extract hidden endpoints) lives in platform/jstangle/ — a
+  # TypeScript/Bun project. The Go binary embeds the per-platform helper via
+  # `//go:embed jstangle/jstangle-<os>-<arch>` in
+  # internal/resources/deparos/; upstream builds it with `make
+  # build-jstangle-current` (bun run scripts/build-binaries.ts --host) and
+  # stages it into internal/resources/deparos/jstangle/. Without a real
+  # helper (i.e. when building with `-tags jstangle_stub`) the embedded
+  # binary is empty and `vigolium doctor` reports "unsupported platform for
+  # jstangle".
+  #
+  # This derivation reproduces the upstream host-helper build (same sandbox
+  # npm-via-buildNpmPackage trick as vigolium-audit). `--host` only targets
+  # the current OS/arch — bun --compile cannot cross-compile, which matches
+  # the single-host-blob go:embed model.
+  # ---------------------------------------------------------------------------
+  jstangle = buildNpmPackage {
+    pname = "jstangle";
+    version = "embedded";
+
+    src = "${src}/platform/jstangle";
+
+    # Hash of the npmDeps (pre-fetched node_modules) cache.  Determined by
+    # building once with lib.fakeSha256 and copying the reported hash.
+    npmDepsHash = "sha256-WH/HJkVD3iKYjpxs8jIcdNechENLEQyJJefZiMRl/OA=";
+
+    nativeBuildInputs = [ bun ];
+
+    # Replace package.json (pin @babel/* direct deps to the exact override
+    # versions — see jstanglePkgJson above) and add the pre-generated
+    # package-lock.json so npmDeps/npm ci run against a consistent pair.
+    # This runs in postPatch, which fetchNpmDeps also inherits, so the npm
+    # cache is built from the lockfile too.
+    postPatch = ''
+      cp ${jstanglePkgJson} ./package.json
+      cp ${jstangleLockfile} ./package-lock.json
+    '';
+
+    # Override the build phase: skip `npm run build` and compile the host
+    # standalone binary with bun instead.  node_modules is already populated
+    # by npmConfigHook from the cached npmDeps.
+    buildPhase = ''
+      runHook preBuild
+
+      # Detect the host platform.  bun --compile --target can only emit
+      # binaries for the current OS/arch — it cannot cross-compile.
+      arch=$(uname -m)
+      os=$(uname -s | tr '[:upper:]' '[:lower:]')
+      case "$arch" in
+        x86_64)  arch=x64   ;;
+        aarch64) arch=arm64 ;;
+        *)       echo "unsupported arch: $arch"; exit 1 ;;
+      esac
+
+      if [ "$os" != "linux" ] && [ "$os" != "darwin" ]; then
+        echo "unsupported os: $os"; exit 1
+      fi
+
+      mkdir -p bin
+      # build-binaries.ts fingerprints the source tree, embeds version/
+      # timestamp/commit definitions, and runs `bun build src/cli.ts
+      # --compile --target=bun-<os>-<arch>` producing bin/jstangle-<os>-<arch>
+      # (e.g. bin/jstangle-linux-amd64 — the exact name go:embed expects).
+      bun run scripts/build-binaries.ts --host
+
+      runHook postBuild
+    '';
+
+    # Override the install phase: copy the compiled binary to $out.
+    installPhase = ''
+      runHook preInstall
+      mkdir -p "$out"
+      cp bin/jstangle-* "$out/jstangle"
+      chmod +x "$out/jstangle"
+      runHook postInstall
+    '';
+
+    meta = with lib; {
+      description = "jstangle: JavaScript deobfuscation/AST host helper (embedded into vigolium)";
+      platforms = platforms.linux ++ platforms.darwin;
+    };
+  };
+
 in
 buildGoModule (finalAttrs: {
   pname = "vigolium";
@@ -136,19 +233,29 @@ buildGoModule (finalAttrs: {
 
   src = src;
 
-  # The audit harness is built separately above and staged into the
-  # go:embed path before the Go build proceeds.
+  # The audit harness and jstangle host helper are built separately above and
+  # staged into their go:embed paths before the Go build proceeds.
   preBuild = ''
     mkdir -p pkg/audit/bin/_bin
     cp ${vigoliumAudit}/vigolium-audit pkg/audit/bin/_bin/vigolium-audit
+
+    # Stage the jstangle host helper at the platform-specific go:embed path
+    # (internal/resources/deparos/jstangle/jstangle-<os>-<arch>), mirroring
+    # upstream's `make build-jstangle-current`. The directory does not exist
+    # in the git tree (gitignored build artifact), so go:embed requires it.
+    os=$(uname -s | tr '[:upper:]' '[:lower:]')
+    arch=$(uname -m)
+    case "$arch" in
+      x86_64|amd64)  arch=amd64 ;;
+      aarch64|arm64) arch=arm64 ;;
+      *) echo "unsupported arch: $arch"; exit 1 ;;
+    esac
+    mkdir -p internal/resources/deparos/jstangle
+    cp ${jstangle}/jstangle internal/resources/deparos/jstangle/jstangle-$os-$arch
+    chmod +x internal/resources/deparos/jstangle/jstangle-$os-$arch
   '';
 
   vendorHash = "sha256-wuKZDV/nL8bMZJbOIVRYuOAXxcbMA41vaxqCDQzxpv0=";
-
-  # Use jstangle_stub to skip embedding the jstangle host-helper binaries
-  # (~100 MB, built via bun from platform/jstangle/). The stub makes
-  # jstangle-dependent code paths fall back gracefully at runtime.
-  tags = [ "jstangle_stub" ];
 
   ldflags = [
     "-s"
