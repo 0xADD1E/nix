@@ -5,6 +5,9 @@
     ./plasma.nix
   ];
 
+  programs.ghidra.enable=true;
+  programs.ghidra.gdb = true;
+
   # Graphical Things
   services.xserver.enable = true;
 
