@@ -9,13 +9,13 @@
 
 let
   pname = "vigolium";
-  version = "0.3.5";
+  version = "0.4.3";
 
   src = fetchFromGitHub {
     owner = "vigolium";
     repo = "vigolium";
     rev = "v${version}";
-    sha256 = "sha256-TlH9ioetldvTIztcqpHcRy2fGFc9WfTcX2lsUDezeBU=";
+    sha256 = "sha256-br27l4GEXUxVAhYUdPk1zJj0G+KWDulH8gON1SWpTYI=";
   };
 
   # Pre-generated package-lock.json (npm v3) for platform/vigolium-audit/.
@@ -70,7 +70,7 @@ let
 
     # Hash of the npmDeps (pre-fetched node_modules) cache.  Determined by
     # building once with lib.fakeSha256 and copying the reported hash.
-    npmDepsHash = "sha256-0kZS0UCMW0kiGmx4Dz1sZgblBIoYgM3pSk/TGacvr6g=";
+    npmDepsHash = "sha256-Q4nA+/tWcM7aTXrLDTFAXtKDgpCVzhHIldcx4i0nGZk=";
 
     # buildNpmPackage nativelyBuildInputs npm+nodejs; add bun for the
     # actual compilation step.
@@ -167,7 +167,7 @@ let
 
     # Hash of the npmDeps (pre-fetched node_modules) cache.  Determined by
     # building once with lib.fakeSha256 and copying the reported hash.
-    npmDepsHash = "sha256-WH/HJkVD3iKYjpxs8jIcdNechENLEQyJJefZiMRl/OA=";
+    npmDepsHash = "sha256-gistixH2PLZxYpe0yMSlX6rLxvTAn6rQnmsUn7rxW6E=";
 
     nativeBuildInputs = [ bun ];
 
@@ -229,7 +229,7 @@ let
 in
 buildGoModule (finalAttrs: {
   pname = "vigolium";
-  version = "0.3.5";
+  version = "0.4.3";
 
   src = src;
 

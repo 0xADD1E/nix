@@ -8,13 +8,13 @@
 ,
 }:
 let
-  version = "2.5.3";
+  version = "2.8.3";
 
   repoSrc = fetchFromGitHub {
     owner = "tobi";
     repo = "qmd";
     rev = "v${version}";
-    sha256 = "sha256-bFk078qQ8Ha/1na+r5ka6yNPI/Pealh0Rk6hJxKBwNs=";
+    sha256 = "sha256-/7Z94r/9rXqzKlz/YkB6/nToSCPamV4Dnxm8EhelTDo=";
   };
 
   # package-lock.json generated locally from v2.5.3 source:
@@ -50,7 +50,7 @@ buildNpmPackage {
 
   # Set this to the hash printed by the build error, or leave as "" to
   # get a placeholder derivation that prints the correct hash.
-  npmDepsHash = "sha256-iF7MiWwO4b+OxiwkCBnAeQqCGzPm7ZozeuNv0iuFfW0=";
+  npmDepsHash = "sha256-N3n55rG6a7LlTWuk4w8bK3Q78dzK5D2pISTPM95e7XQ=";
 
   meta = with lib; {
     description = "On-device hybrid search for markdown files with BM25, vector search, and LLM reranking";

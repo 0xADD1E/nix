@@ -38,6 +38,7 @@ in {
           NODE_ENV = "production";
           PI_WEB_DATA_DIR = cfg.dataDir;
           NIX_PATH = (lib.concatStringsSep ":" config.nix.nixPath);
+          ANTHROPIC_BASE_URL = config.environment.sessionVariables.ANTHROPIC_BASE_URL;
         };
         serviceConfig = {
           Type = "simple";
@@ -61,6 +62,7 @@ in {
           PI_WEB_HOST = cfg.host;
           PI_WEB_PORT = builtins.toString cfg.port;
           NIX_PATH = (lib.concatStringsSep ":" config.nix.nixPath);
+          ANTHROPIC_BASE_URL = config.environment.sessionVariables.ANTHROPIC_BASE_URL;
         };
         serviceConfig = {
           Type = "simple";
