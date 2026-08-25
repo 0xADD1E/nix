@@ -56,6 +56,9 @@ in
         #extraOptions = [ "--scan-on-receive"  ];
       };
 
+      environment.sessionVariables = {
+        ANTHROPIC_BASE_URL = "https://aperture.tail5410ad.ts.net";
+      };
       environment.systemPackages = [
         unstablePkgs.pi-coding-agent
         clankerPackages.piweb
@@ -72,6 +75,7 @@ in
         pkgs.nodejs
         pkgs.direnv
         pkgs.xxd
+        pkgs.bintools
         pkgs.python3
         pkgs.git
         pkgs.jq
