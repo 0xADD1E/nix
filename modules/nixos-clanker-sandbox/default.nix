@@ -1,11 +1,11 @@
 { inputs, config, pkgs, unstablePkgs, ... }:
 let
   clankerPackages = {
-    piweb = pkgs.callPackage ./pi-code-modules/pi-web.nix { };
     qmd = pkgs.callPackage ./pi-code-modules/qmd.nix { };
     vigolium = pkgs.callPackage ./pi-code-modules/vigolium.nix { };
     excel-mcp-server = pkgs.callPackage ./pi-code-modules/excel-mcp-server.nix { };
-    pi-extensions = pkgs.callPackage ./pi-code-modules/pi-extensions/pi-extensions.nix {};
+    piweb = unstablePkgs.callPackage ./pi-code-modules/pi-web.nix { };
+    pi-extensions = unstablePkgs.callPackage ./pi-code-modules/pi-extensions/pi-extensions.nix {};
   };
 in
 {
