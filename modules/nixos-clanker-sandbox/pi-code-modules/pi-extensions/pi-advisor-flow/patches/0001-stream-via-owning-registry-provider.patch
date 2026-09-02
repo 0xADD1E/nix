@@ -1,0 +1,241 @@
+--- a/src/model-stream.ts
++++ b/src/model-stream.ts
+@@ -3,6 +3,7 @@
+   type AssistantMessage,
+   type Message,
+   type Model,
++  type Provider,
+   stream,
+ } from "@earendil-works/pi-ai/compat";
+ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+@@ -13,6 +14,17 @@
+   env?: Record<string, string>;
+   headers?: Record<string, string | null>;
+   model: Model<Api>;
++  /**
++   * Provider that owns the model in the agent's registry, when there is one.
++   *
++   * Extension-registered providers (`pi.registerProvider(id, { api, streamSimple })`)
++   * exist only inside the agent's ModelRuntime; their custom API id is never
++   * added to pi-ai's global API-provider registry. Streaming such a model
++   * through the module-level `stream()` therefore fails with
++   * "No API provider registered for api: <api>". The composed provider routes
++   * to the extension's own stream implementation, so prefer it when present.
++   */
++  provider?: Provider;
+   ref: string;
+ }
+ 
+@@ -30,14 +42,25 @@
+   if (!auth.ok) {
+     throw new Error((auth as { error: string }).error);
+   }
+-  if (!auth.apiKey) {
++  // Optional call: a host whose registry predates `getProvider` simply keeps
++  // the previous pi-ai-only behavior.
++  const owner = ctx.modelRegistry.getProvider?.(provider);
++  // `auth.ok` already means auth resolution succeeded, so a missing key on a
++  // registry-owned model means the provider authenticates by other means
++  // (OAuth headers, ambient credentials, dummy-key native transports). Only
++  // the plain pi-ai path, which has nothing but these options to send, still
++  // needs a key up front.
++  if (!(auth.apiKey || owner)) {
+     throw new Error(`No API key for ${ref}`);
+   }
+   return {
+-    apiKey: auth.apiKey,
++    apiKey: auth.apiKey ?? "",
+     env: auth.env,
+     headers: auth.headers,
+-    model,
++    // Mirror ModelRuntime.prepareRequest: resolved auth may redirect the model
++    // to a different base URL (relays, regional endpoints).
++    model: auth.baseUrl ? { ...model, baseUrl: auth.baseUrl } : model,
++    provider: owner,
+     ref,
+   };
+ };
+@@ -186,7 +209,19 @@
+ ): Promise<CollectedTextStream> => {
+   let thinking = "";
+   let text = "";
+-  const eventStream = streamModel(
++  // The owning provider resolves both built-in APIs and extension-registered
++  // ones; the module-level `stream()` only knows built-ins.
++  const owner = resolved.provider;
++  const streamFn: typeof stream = owner
++    ? (model, context, streamOptions) =>
++        // `Provider.stream` is typed per-API (`ApiStreamOptions<T>`) while the
++        // Advisor builds one loose option bag for whichever model is
++        // configured, exactly as pi-ai's `stream()` accepts
++        // (`ProviderStreamOptions`). The runtime contract is the same; only
++        // the compile-time narrowing differs.
++        owner.stream(model, context, streamOptions as never)
++    : streamModel;
++  const eventStream = streamFn(
+     resolved.model,
+     { messages: options.messages, systemPrompt: options.systemPrompt },
+     {
+--- a/test/model-stream.test.ts
++++ b/test/model-stream.test.ts
+@@ -131,6 +131,7 @@
+ 
+   test("resolves the exact configured model and provider auth", async () => {
+     const seen: unknown[] = [];
++    const owner = { id: "provider", stream: () => undefined } as any;
+     const ctx = {
+       modelRegistry: {
+         find: (provider: string, id: string) => {
+@@ -146,6 +147,10 @@
+             ok: true,
+           });
+         },
++        getProvider: (provider: string) => {
++          seen.push(`getProvider:${provider}`);
++          return owner;
++        },
+       },
+     } as any;
+     const resolved = await resolveConfiguredModel(
+@@ -153,7 +158,11 @@
+       "provider/model",
+       "Advisor"
+     );
+-    expect(seen).toEqual([["provider", "model"], model]);
++    expect(seen).toEqual([
++      ["provider", "model"],
++      model,
++      "getProvider:provider",
++    ]);
+     expect(resolved).toMatchObject({
+       apiKey: "secret",
+       env: { REGION: "test" },
+@@ -161,6 +170,47 @@
+       model,
+       ref: "provider/model",
+     });
++    expect(resolved.provider).toBe(owner);
++  });
++
++  test("keeps working against a registry without getProvider", async () => {
++    const resolved = await resolveConfiguredModel(
++      {
++        modelRegistry: {
++          find: () => model,
++          getApiKeyAndHeaders: () =>
++            Promise.resolve({ apiKey: "secret", ok: true }),
++        },
++      } as any,
++      "provider/model",
++      "Advisor"
++    );
++    expect(resolved.provider).toBeUndefined();
++    expect(resolved.model).toBe(model);
++  });
++
++  test("accepts a keyless owning provider and applies its resolved base URL", async () => {
++    const owner = { id: "provider", stream: () => undefined } as any;
++    const resolved = await resolveConfiguredModel(
++      {
++        modelRegistry: {
++          find: () => model,
++          getApiKeyAndHeaders: () =>
++            Promise.resolve({ baseUrl: "https://relay.test", ok: true }),
++          getProvider: () => owner,
++        },
++      } as any,
++      "provider/model",
++      "Advisor"
++    );
++    expect(resolved.apiKey).toBe("");
++    expect(resolved.provider).toBe(owner);
++    expect(resolved.model).toMatchObject({
++      baseUrl: "https://relay.test",
++      id: "model",
++    });
++    // The registry model must not be mutated in place.
++    expect(model.baseUrl).toBe("https://example.test");
+   });
+ 
+   test("reports missing models and auth without substitution", async () => {
+@@ -184,6 +234,80 @@
+         "Scout"
+       )
+     ).rejects.toThrow("login");
++    await expect(
++      resolveConfiguredModel(
++        {
++          modelRegistry: {
++            find: () => model,
++            getApiKeyAndHeaders: () => Promise.resolve({ ok: true }),
++            getProvider: () => undefined,
++          },
++        } as any,
++        "provider/model",
++        "Scout"
++      )
++    ).rejects.toThrow("No API key for provider/model");
++  });
++
++  test("streams through the owning provider instead of the pi-ai api registry", async () => {
++    // Regression: extension-registered providers (custom `api` id plus
++    // `streamSimple`) live only in the agent registry, so the module-level
++    // `stream()` rejects them with "No API provider registered for api: ...".
++    let providerModel: any;
++    let providerOptions: any;
++    const inner = fakeStream(
++      [{ delta: "from-provider", type: "text_delta" }],
++      assistant("from-provider")
++    );
++    const owner = {
++      id: "provider",
++      stream: (streamedModel: unknown, context: unknown, options: unknown) => {
++        providerModel = streamedModel;
++        providerOptions = options;
++        return inner(streamedModel, context, options);
++      },
++    } as any;
++    // Resolve through the registry so the provider is asserted to receive the
++    // model the resolver built, including an auth-supplied base URL.
++    const resolved = await resolveConfiguredModel(
++      {
++        modelRegistry: {
++          find: () => model,
++          getApiKeyAndHeaders: () =>
++            Promise.resolve({
++              apiKey: "key",
++              baseUrl: "https://relay.test",
++              headers: { header: "value" },
++              ok: true,
++            }),
++          getProvider: () => owner,
++        },
++      } as any,
++      "provider/model",
++      "Advisor"
++    );
++    const result = await collectTextStream(
++      resolved,
++      {
++        messages: [{ content: "hi", role: "user" }] as any,
++        reasoning: "high",
++        systemPrompt: "system",
++      },
++      (() => {
++        throw new Error("pi-ai stream must not be used for registry models");
++      }) as any
++    );
++    expect(result.text).toBe("from-provider");
++    expect(providerModel).toMatchObject({
++      baseUrl: "https://relay.test",
++      id: "model",
++    });
++    expect(providerOptions).toMatchObject({
++      apiKey: "key",
++      headers: { header: "value" },
++      reasoning: "high",
++      reasoningEffort: "high",
++    });
+   });
+ 
+   test("preserves stream options, chunk order, final text, and usage", async () => {

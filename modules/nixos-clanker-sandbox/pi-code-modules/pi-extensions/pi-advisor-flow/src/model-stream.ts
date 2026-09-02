@@ -1,0 +1,270 @@
+import {
+  type Api,
+  type AssistantMessage,
+  type Message,
+  type Model,
+  type Provider,
+  stream,
+} from "@earendil-works/pi-ai/compat";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { splitRef } from "./config.js";
+
+export interface ResolvedConfiguredModel {
+  apiKey: string;
+  env?: Record<string, string>;
+  headers?: Record<string, string | null>;
+  model: Model<Api>;
+  /**
+   * Provider that owns the model in the agent's registry, when there is one.
+   *
+   * Extension-registered providers (`pi.registerProvider(id, { api, streamSimple })`)
+   * exist only inside the agent's ModelRuntime; their custom API id is never
+   * added to pi-ai's global API-provider registry. Streaming such a model
+   * through the module-level `stream()` therefore fails with
+   * "No API provider registered for api: <api>". The composed provider routes
+   * to the extension's own stream implementation, so prefer it when present.
+   */
+  provider?: Provider;
+  ref: string;
+}
+
+export const resolveConfiguredModel = async (
+  ctx: ExtensionContext,
+  ref: string,
+  label: string
+): Promise<ResolvedConfiguredModel> => {
+  const [provider, modelId] = splitRef(ref);
+  const model = ctx.modelRegistry.find(provider, modelId);
+  if (!model) {
+    throw new Error(`${label} model not found: ${ref}`);
+  }
+  const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
+  if (!auth.ok) {
+    throw new Error((auth as { error: string }).error);
+  }
+  // Optional call: a host whose registry predates `getProvider` simply keeps
+  // the previous pi-ai-only behavior.
+  const owner = ctx.modelRegistry.getProvider?.(provider);
+  // `auth.ok` already means auth resolution succeeded, so a missing key on a
+  // registry-owned model means the provider authenticates by other means
+  // (OAuth headers, ambient credentials, dummy-key native transports). Only
+  // the plain pi-ai path, which has nothing but these options to send, still
+  // needs a key up front.
+  if (!(auth.apiKey || owner)) {
+    throw new Error(`No API key for ${ref}`);
+  }
+  return {
+    apiKey: auth.apiKey ?? "",
+    env: auth.env,
+    headers: auth.headers,
+    // Mirror ModelRuntime.prepareRequest: resolved auth may redirect the model
+    // to a different base URL (relays, regional endpoints).
+    model: auth.baseUrl ? { ...model, baseUrl: auth.baseUrl } : model,
+    provider: owner,
+    ref,
+  };
+};
+
+export interface CollectTextStreamOptions {
+  messages: Message[];
+  onChunk?: (thinking: string, text: string) => void;
+  reasoning?: string;
+  signal?: AbortSignal;
+  systemPrompt: string;
+}
+
+export interface CollectedTextStream {
+  text: string;
+  thinking: string;
+  usage?: unknown;
+}
+
+export const ADVISOR_STREAM_UPDATE_INTERVAL_MS = 90;
+
+export interface CoalescedUpdateResult {
+  error?: unknown;
+  failed: boolean;
+}
+
+export interface CoalescedUpdate<T> {
+  cancel: () => void;
+  flush: () => CoalescedUpdateResult;
+  update: (value: T) => void;
+}
+
+export interface CoalescedUpdateScheduler {
+  clearTimeout: (timer: ReturnType<typeof setTimeout>) => void;
+  now: () => number;
+  setTimeout: (
+    callback: () => void,
+    delay: number
+  ) => ReturnType<typeof setTimeout>;
+}
+
+/**
+ * Keep stream updates responsive without forwarding every provider delta to
+ * the UI. The first update in a burst is immediate; later updates are kept as
+ * the latest value and published at most once per interval. `flush()` closes
+ * the publisher and is intended for terminal success/error paths.
+ */
+export const createCoalescedUpdate = <T>(
+  publish: (value: T) => void,
+  intervalMs = ADVISOR_STREAM_UPDATE_INTERVAL_MS,
+  scheduler: CoalescedUpdateScheduler = {
+    clearTimeout,
+    now: Date.now,
+    setTimeout: (callback, delay) => setTimeout(callback, delay),
+  }
+): CoalescedUpdate<T> => {
+  if (!Number.isFinite(intervalMs) || intervalMs <= 0) {
+    throw new Error("Coalesced update interval must be positive and finite.");
+  }
+
+  let closed = false;
+  let hasPending = false;
+  let pending: T | undefined;
+  let lastPublishedAt: number | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let publishError: unknown;
+  let publishFailed = false;
+
+  const clearTimer = () => {
+    if (timer !== undefined) {
+      scheduler.clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+
+  const publishPending = () => {
+    timer = undefined;
+    if (!hasPending) {
+      return;
+    }
+    const value = pending as T;
+    pending = undefined;
+    hasPending = false;
+    lastPublishedAt = scheduler.now();
+    try {
+      publish(value);
+    } catch (error) {
+      publishFailed = true;
+      publishError = error;
+      closed = true;
+      clearTimer();
+    }
+  };
+
+  const schedule = () => {
+    const elapsed =
+      lastPublishedAt === undefined
+        ? intervalMs
+        : scheduler.now() - lastPublishedAt;
+    const delay = Math.max(0, intervalMs - elapsed);
+    if (delay === 0) {
+      publishPending();
+      return;
+    }
+    timer = scheduler.setTimeout(publishPending, delay);
+    timer.unref?.();
+  };
+
+  return {
+    cancel: () => {
+      closed = true;
+      clearTimer();
+      pending = undefined;
+      hasPending = false;
+    },
+    flush: () => {
+      if (!closed) {
+        closed = true;
+        clearTimer();
+        publishPending();
+      }
+      return { error: publishError, failed: publishFailed };
+    },
+    update: (value) => {
+      if (closed) {
+        return;
+      }
+      if (publishFailed) {
+        throw publishError;
+      }
+      pending = value;
+      hasPending = true;
+      if (timer === undefined) {
+        schedule();
+      }
+      if (publishFailed) {
+        throw publishError;
+      }
+    },
+  };
+};
+
+export const collectTextStream = async (
+  resolved: ResolvedConfiguredModel,
+  options: CollectTextStreamOptions,
+  streamModel: typeof stream = stream
+): Promise<CollectedTextStream> => {
+  let thinking = "";
+  let text = "";
+  // The owning provider resolves both built-in APIs and extension-registered
+  // ones; the module-level `stream()` only knows built-ins.
+  const owner = resolved.provider;
+  const streamFn: typeof stream = owner
+    ? (model, context, streamOptions) =>
+        // `Provider.stream` is typed per-API (`ApiStreamOptions<T>`) while the
+        // Advisor builds one loose option bag for whichever model is
+        // configured, exactly as pi-ai's `stream()` accepts
+        // (`ProviderStreamOptions`). The runtime contract is the same; only
+        // the compile-time narrowing differs.
+        owner.stream(model, context, streamOptions as never)
+    : streamModel;
+  const eventStream = streamFn(
+    resolved.model,
+    { messages: options.messages, systemPrompt: options.systemPrompt },
+    {
+      apiKey: resolved.apiKey,
+      env: resolved.env,
+      headers: resolved.headers,
+      // `stream()` uses the provider-facing name while the extension's public
+      // option keeps the Pi-facing `reasoning` name. Preserve both so the
+      // configured effort reaches providers that serialize reasoning_effort.
+      reasoning: options.reasoning as never,
+      ...(options.reasoning === undefined
+        ? {}
+        : { reasoningEffort: options.reasoning as never }),
+      signal: options.signal,
+    }
+  );
+
+  for await (const event of eventStream) {
+    if (event.type === "thinking_delta") {
+      thinking += event.delta;
+      options.onChunk?.(thinking, text);
+    } else if (event.type === "text_delta") {
+      text += event.delta;
+      options.onChunk?.(thinking, text);
+    }
+  }
+
+  const response = await eventStream.result();
+  const lastAssistant = [response].find(
+    (message): message is AssistantMessage => message.role === "assistant"
+  );
+  const finalText =
+    lastAssistant?.content
+      .filter(
+        (part): part is { type: "text"; text: string } => part.type === "text"
+      )
+      .map((part) => part.text)
+      .join("\n") || text;
+  return {
+    text: finalText,
+    thinking,
+    usage: (
+      lastAssistant as (AssistantMessage & { usage?: unknown }) | undefined
+    )?.usage,
+  };
+};

@@ -1,0 +1,385 @@
+import { describe, expect, test } from "bun:test";
+import {
+  collectTextStream,
+  createCoalescedUpdate,
+  resolveConfiguredModel,
+} from "../src/model-stream.js";
+
+const model = {
+  api: "test-api",
+  baseUrl: "https://example.test",
+  contextWindow: 1000,
+  cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0 },
+  id: "model",
+  input: ["text"],
+  maxTokens: 100,
+  name: "Model",
+  provider: "provider",
+  reasoning: true,
+} as any;
+
+const assistant = (text: string, usage: unknown = { input: 1 }) => ({
+  api: "test-api",
+  content: text ? [{ text, type: "text" }] : [],
+  model: "model",
+  provider: "provider",
+  role: "assistant",
+  stopReason: "stop",
+  timestamp: 1,
+  usage,
+});
+
+const fakeStream = (
+  events: unknown[],
+  result: unknown,
+  capture?: (options: unknown) => void
+) =>
+  ((_model: unknown, _context: unknown, options: unknown) => {
+    capture?.(options);
+    return {
+      async *[Symbol.asyncIterator]() {
+        await Promise.resolve();
+        for (const event of events) {
+          yield event;
+        }
+      },
+      result: () => Promise.resolve(result),
+    };
+  }) as any;
+
+describe("model stream", () => {
+  test("coalesces bursts and publishes the latest value at the interval", () => {
+    const updates: string[] = [];
+    let now = 0;
+    let nextTimer = 0;
+    const timers = new Map<number, () => void>();
+    const scheduler = {
+      clearTimeout: (timer: ReturnType<typeof setTimeout>) => {
+        timers.delete(timer as unknown as number);
+      },
+      now: () => now,
+      setTimeout: (callback: () => void) => {
+        const timer = nextTimer;
+        nextTimer += 1;
+        timers.set(timer, callback);
+        return timer as unknown as ReturnType<typeof setTimeout>;
+      },
+    };
+    const runTimer = (timer: number) => {
+      const callback = timers.get(timer);
+      timers.delete(timer);
+      callback?.();
+    };
+    const coalesced = createCoalescedUpdate(
+      (value: string) => updates.push(value),
+      100,
+      scheduler
+    );
+
+    coalesced.update("first");
+    coalesced.update("second");
+    coalesced.update("third");
+    expect(updates).toEqual(["first"]);
+    expect(timers.size).toBe(1);
+
+    now = 99;
+    expect(updates).toEqual(["first"]);
+    now = 100;
+    runTimer(0);
+    expect(updates).toEqual(["first", "third"]);
+
+    coalesced.update("fourth");
+    now = 199;
+    expect(updates).toEqual(["first", "third"]);
+    now = 200;
+    runTimer(1);
+    expect(updates).toEqual(["first", "third", "fourth"]);
+
+    coalesced.update("late");
+    expect(coalesced.flush()).toEqual({ failed: false });
+    expect(updates).toEqual(["first", "third", "fourth", "late"]);
+    expect(timers.size).toBe(0);
+
+    coalesced.update("ignored");
+    expect(updates).toEqual(["first", "third", "fourth", "late"]);
+
+    const cancelledUpdates: string[] = [];
+    const cancelled = createCoalescedUpdate(
+      (value: string) => cancelledUpdates.push(value),
+      100,
+      scheduler
+    );
+    cancelled.update("cancelled");
+    cancelled.update("pending");
+    expect(cancelledUpdates).toEqual(["cancelled"]);
+    expect(timers.size).toBe(1);
+    cancelled.cancel();
+    runTimer(3);
+    expect(cancelledUpdates).toEqual(["cancelled"]);
+    expect(timers.size).toBe(0);
+  });
+
+  test("captures update callback errors without losing terminal control", () => {
+    const error = new Error("render failed");
+    const coalesced = createCoalescedUpdate(() => {
+      throw error;
+    }, 100);
+
+    expect(() => coalesced.update("first")).toThrow(error);
+    expect(coalesced.flush()).toEqual({ error, failed: true });
+  });
+
+  test("resolves the exact configured model and provider auth", async () => {
+    const seen: unknown[] = [];
+    const owner = { id: "provider", stream: () => undefined } as any;
+    const ctx = {
+      modelRegistry: {
+        find: (provider: string, id: string) => {
+          seen.push([provider, id]);
+          return model;
+        },
+        getApiKeyAndHeaders: (value: unknown) => {
+          seen.push(value);
+          return Promise.resolve({
+            apiKey: "secret",
+            env: { REGION: "test" },
+            headers: { "x-test": "yes" },
+            ok: true,
+          });
+        },
+        getProvider: (provider: string) => {
+          seen.push(`getProvider:${provider}`);
+          return owner;
+        },
+      },
+    } as any;
+    const resolved = await resolveConfiguredModel(
+      ctx,
+      "provider/model",
+      "Advisor"
+    );
+    expect(seen).toEqual([
+      ["provider", "model"],
+      model,
+      "getProvider:provider",
+    ]);
+    expect(resolved).toMatchObject({
+      apiKey: "secret",
+      env: { REGION: "test" },
+      headers: { "x-test": "yes" },
+      model,
+      ref: "provider/model",
+    });
+    expect(resolved.provider).toBe(owner);
+  });
+
+  test("keeps working against a registry without getProvider", async () => {
+    const resolved = await resolveConfiguredModel(
+      {
+        modelRegistry: {
+          find: () => model,
+          getApiKeyAndHeaders: () =>
+            Promise.resolve({ apiKey: "secret", ok: true }),
+        },
+      } as any,
+      "provider/model",
+      "Advisor"
+    );
+    expect(resolved.provider).toBeUndefined();
+    expect(resolved.model).toBe(model);
+  });
+
+  test("accepts a keyless owning provider and applies its resolved base URL", async () => {
+    const owner = { id: "provider", stream: () => undefined } as any;
+    const resolved = await resolveConfiguredModel(
+      {
+        modelRegistry: {
+          find: () => model,
+          getApiKeyAndHeaders: () =>
+            Promise.resolve({ baseUrl: "https://relay.test", ok: true }),
+          getProvider: () => owner,
+        },
+      } as any,
+      "provider/model",
+      "Advisor"
+    );
+    expect(resolved.apiKey).toBe("");
+    expect(resolved.provider).toBe(owner);
+    expect(resolved.model).toMatchObject({
+      baseUrl: "https://relay.test",
+      id: "model",
+    });
+    // The registry model must not be mutated in place.
+    expect(model.baseUrl).toBe("https://example.test");
+  });
+
+  test("reports missing models and auth without substitution", async () => {
+    await expect(
+      resolveConfiguredModel(
+        { modelRegistry: { find: () => undefined } } as any,
+        "provider/missing",
+        "Scout"
+      )
+    ).rejects.toThrow("Scout model not found: provider/missing");
+    await expect(
+      resolveConfiguredModel(
+        {
+          modelRegistry: {
+            find: () => model,
+            getApiKeyAndHeaders: () =>
+              Promise.resolve({ error: "login", ok: false }),
+          },
+        } as any,
+        "provider/model",
+        "Scout"
+      )
+    ).rejects.toThrow("login");
+    await expect(
+      resolveConfiguredModel(
+        {
+          modelRegistry: {
+            find: () => model,
+            getApiKeyAndHeaders: () => Promise.resolve({ ok: true }),
+            getProvider: () => undefined,
+          },
+        } as any,
+        "provider/model",
+        "Scout"
+      )
+    ).rejects.toThrow("No API key for provider/model");
+  });
+
+  test("streams through the owning provider instead of the pi-ai api registry", async () => {
+    // Regression: extension-registered providers (custom `api` id plus
+    // `streamSimple`) live only in the agent registry, so the module-level
+    // `stream()` rejects them with "No API provider registered for api: ...".
+    let providerModel: any;
+    let providerOptions: any;
+    const inner = fakeStream(
+      [{ delta: "from-provider", type: "text_delta" }],
+      assistant("from-provider")
+    );
+    const owner = {
+      id: "provider",
+      stream: (streamedModel: unknown, context: unknown, options: unknown) => {
+        providerModel = streamedModel;
+        providerOptions = options;
+        return inner(streamedModel, context, options);
+      },
+    } as any;
+    // Resolve through the registry so the provider is asserted to receive the
+    // model the resolver built, including an auth-supplied base URL.
+    const resolved = await resolveConfiguredModel(
+      {
+        modelRegistry: {
+          find: () => model,
+          getApiKeyAndHeaders: () =>
+            Promise.resolve({
+              apiKey: "key",
+              baseUrl: "https://relay.test",
+              headers: { header: "value" },
+              ok: true,
+            }),
+          getProvider: () => owner,
+        },
+      } as any,
+      "provider/model",
+      "Advisor"
+    );
+    const result = await collectTextStream(
+      resolved,
+      {
+        messages: [{ content: "hi", role: "user" }] as any,
+        reasoning: "high",
+        systemPrompt: "system",
+      },
+      (() => {
+        throw new Error("pi-ai stream must not be used for registry models");
+      }) as any
+    );
+    expect(result.text).toBe("from-provider");
+    expect(providerModel).toMatchObject({
+      baseUrl: "https://relay.test",
+      id: "model",
+    });
+    expect(providerOptions).toMatchObject({
+      apiKey: "key",
+      headers: { header: "value" },
+      reasoning: "high",
+      reasoningEffort: "high",
+    });
+  });
+
+  test("preserves stream options, chunk order, final text, and usage", async () => {
+    const chunks: string[] = [];
+    let optionsSeen: any;
+    const { signal } = new AbortController();
+    const result = await collectTextStream(
+      {
+        apiKey: "key",
+        env: { REGION: "test" },
+        headers: { header: "value" },
+        model,
+        ref: "provider/model",
+      },
+      {
+        messages: [],
+        onChunk: (thinking, text) => chunks.push(`${thinking}|${text}`),
+        reasoning: "high",
+        signal,
+        systemPrompt: "system",
+      },
+      fakeStream(
+        [
+          { delta: "think", type: "thinking_delta" },
+          { delta: "partial", type: "text_delta" },
+        ],
+        assistant("final", { input: 3 }),
+        (options) => {
+          optionsSeen = options;
+        }
+      )
+    );
+    expect(chunks).toEqual(["think|", "think|partial"]);
+    expect(result).toEqual({
+      text: "final",
+      thinking: "think",
+      usage: { input: 3 },
+    });
+    expect(optionsSeen).toMatchObject({
+      apiKey: "key",
+      env: { REGION: "test" },
+      headers: { header: "value" },
+      reasoning: "high",
+      reasoningEffort: "high",
+      signal,
+    });
+  });
+
+  test("omits provider effort when it is not configured", async () => {
+    let optionsSeen: Record<string, unknown> | undefined;
+    await collectTextStream(
+      { apiKey: "key", model, ref: "provider/model" },
+      { messages: [], systemPrompt: "system" },
+      fakeStream([], assistant("ok"), (options) => {
+        optionsSeen = options as Record<string, unknown>;
+      })
+    );
+    expect(optionsSeen).not.toHaveProperty("reasoningEffort");
+  });
+
+  test("falls back to streamed text and preserves an empty response", async () => {
+    const streamed = await collectTextStream(
+      { apiKey: "key", model, ref: "provider/model" },
+      { messages: [], systemPrompt: "system" },
+      fakeStream([{ delta: "streamed", type: "text_delta" }], assistant(""))
+    );
+    expect(streamed.text).toBe("streamed");
+    const empty = await collectTextStream(
+      { apiKey: "key", model, ref: "provider/model" },
+      { messages: [], systemPrompt: "system" },
+      fakeStream([], assistant(""))
+    );
+    expect(empty.text).toBe("");
+  });
+});
