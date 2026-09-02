@@ -5,6 +5,7 @@ let
     qmd = pkgs.callPackage ./pi-code-modules/qmd.nix { };
     vigolium = pkgs.callPackage ./pi-code-modules/vigolium.nix { };
     excel-mcp-server = pkgs.callPackage ./pi-code-modules/excel-mcp-server.nix { };
+    pi-extensions = pkgs.callPackage ./pi-code-modules/pi-extensions/pi-extensions.nix {};
   };
 in
 {
@@ -43,6 +44,7 @@ in
         (import ./pi-code-modules/pi-web-service.nix)
         (import ./pi-code-modules/vigolium-service.nix)
         (import ./pi-code-modules/home-config-files.nix)
+        (import ./pi-code-modules/pi-extensions/pi-extensions-service.nix)
       ];
       services.piweb = {
         enable = true;
@@ -55,6 +57,10 @@ in
         package = clankerPackages.vigolium;
         #host = "0.0.0.0";
         #extraOptions = [ "--scan-on-receive"  ];
+      };
+      services.piExtensions = {
+        enable=true;
+        package = pi-extensions;
       };
 
       environment.sessionVariables = {

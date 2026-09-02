@@ -1,0 +1,54 @@
+{
+  "name": "pi-claude-subscription",
+  "version": "0.1.0",
+  "description": "Pi package providing a native Claude subscription provider that authenticates with Claude Code OAuth.",
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "pi-package",
+    "claude",
+    "anthropic",
+    "claude-code",
+    "oauth"
+  ],
+  "homepage": "https://github.com/5omeOtherGuy/minimalcc-pi#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/5omeOtherGuy/minimalcc-pi.git"
+  },
+  "bugs": {
+    "url": "https://github.com/5omeOtherGuy/minimalcc-pi/issues"
+  },
+  "files": [
+    "extensions/",
+    "src/",
+    "docs/",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions/minimalcc-pi"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "scripts": {
+    "test": "node --test --import tsx \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "check": "npm test && npm run typecheck"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "^0.79.9",
+    "@earendil-works/pi-coding-agent": "^0.79.9",
+    "@types/node": "~22.19.0",
+    "tsx": "^4.22.4",
+    "typescript": "^6.0.3"
+  }
+}
