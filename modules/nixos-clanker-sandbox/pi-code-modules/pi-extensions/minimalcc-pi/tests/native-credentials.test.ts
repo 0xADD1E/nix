@@ -960,6 +960,24 @@ test("buildNativeHeadersRejectsWhitespaceOnlyToken", () => {
   assert.doesNotThrow(() => buildNativeHeaders(FAKE_TOKEN));
 });
 
+test("buildNativeHeadersStampsClaudeCodeSessionIdHeaderWhenSessionIdProvided", () => {
+  const headers = buildNativeHeaders(FAKE_TOKEN, { sessionId: "019faf31-be4e-741a-99cf-2d0fe746b827" });
+
+  assert.equal(headers["X-Claude-Code-Session-Id"], "019faf31-be4e-741a-99cf-2d0fe746b827");
+  assert.equal(headers["X-Session-Id"], "019faf31-be4e-741a-99cf-2d0fe746b827");
+});
+
+test("buildNativeHeadersOmitsSessionIdHeadersWhenSessionIdIsAbsentOrBlank", () => {
+  const withoutOption = buildNativeHeaders(FAKE_TOKEN);
+  const withBlank = buildNativeHeaders(FAKE_TOKEN, { sessionId: "   " });
+
+  for (const headers of [withoutOption, withBlank]) {
+    const keys = Object.keys(headers).map((k) => k.toLowerCase());
+    assert.ok(!keys.includes("x-claude-code-session-id"), "must omit the Claude-Code-branded session-id header");
+    assert.ok(!keys.includes("x-session-id"), "must omit the generic session-id header");
+  }
+});
+
 // ---------- in-memory access-token cache -------------------------------------
 
 test("servesFreshAccessTokenFromMemoryWithoutRereadingTheFile", async () => {

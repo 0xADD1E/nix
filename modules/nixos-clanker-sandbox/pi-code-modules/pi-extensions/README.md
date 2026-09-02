@@ -9,7 +9,12 @@ Pi extensions for this machine, nix-managed and linked into
   [minimalcc-pi](https://github.com/5omeOtherGuy/minimalcc-pi) fork: a pi
   package that registers the `claude-subscription` native provider (Claude
   Code OAuth) plus its `/claude-subscription-*` commands. Loaded through its
-  `package.json` `pi.extensions` manifest.
+  `package.json` `pi.extensions` manifest. Its native Anthropic requests
+  bypass Pi's `before_provider_headers` hook, so `session-headers` below does
+  not reach them; it stamps its own `X-Claude-Code-Session-Id` and
+  `X-Session-Id` headers directly with Pi's session id instead, when one is
+  supplied (the latter matching `session-headers`' header name so a proxy can
+  key off one name across providers).
 - [`pi-advisor-flow/`](pi-advisor-flow/) — vendored copy of
   [pi-advisor-flow](https://github.com/philipbrembeck/pi-advisor) (the
   Executor/Advisor flow behind `ask_advisor`), carrying one local patch so an

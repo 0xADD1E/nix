@@ -290,6 +290,25 @@ test("whitelistsStandardAnthropicToolSchemaFieldsAndSerialToolChoice", () => {
   assert.ok(!("tool_choice" in request.body), "provider omits tool_choice for parallel-tool-use parity");
 });
 
+test("buildNativeMessagesRequestStampsSessionIdHeadersWhenSessionIdProvided", () => {
+  const request = buildNativeMessagesRequest({
+    accessToken: FAKE_TOKEN,
+    payload: anthropicPayload("Pi system prompt"),
+    sessionId: "019faf31-be4e-741a-99cf-2d0fe746b827",
+  });
+
+  assert.equal(request.headers["X-Claude-Code-Session-Id"], "019faf31-be4e-741a-99cf-2d0fe746b827");
+  assert.equal(request.headers["X-Session-Id"], "019faf31-be4e-741a-99cf-2d0fe746b827");
+});
+
+test("buildNativeMessagesRequestOmitsSessionIdHeadersWhenSessionIdIsAbsent", () => {
+  const request = buildRequest("Pi system prompt");
+  const headerKeys = Object.keys(request.headers).map((key) => key.toLowerCase());
+
+  assert.ok(!headerKeys.includes("x-claude-code-session-id"), "must omit the Claude-Code-branded session-id header when no sessionId is supplied");
+  assert.ok(!headerKeys.includes("x-session-id"), "must omit the generic session-id header when no sessionId is supplied");
+});
+
 test("resolveAnthropicBaseUrlDefaultsToCanonicalEndpoint", () => {
   const previous = process.env.ANTHROPIC_BASE_URL;
   delete process.env.ANTHROPIC_BASE_URL;

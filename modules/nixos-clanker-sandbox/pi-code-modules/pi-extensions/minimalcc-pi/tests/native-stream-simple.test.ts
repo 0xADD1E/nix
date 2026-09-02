@@ -258,6 +258,40 @@ test("streamsTextStartDeltaEndDone", async () => {
   assert.deepEqual(parseCalls, [{ sse: "mock-sse", knownSecrets: [FAKE_TOKEN, `Bearer ${FAKE_TOKEN}`] }]);
 });
 
+test("forwardsSessionIdFromStreamOptionsToBuildRequest", async () => {
+  const { streamSimple, buildRequestCalls } = createHarness([
+    { type: "messageStart", responseId: "msg_session", model: "claude-sonnet-4-6" },
+    { type: "textStart", index: 0, text: "" },
+    { type: "textDelta", index: 0, text: "hi" },
+    { type: "contentBlockStop", index: 0 },
+    { type: "messageDelta", stopReason: "end_turn", usage: { output_tokens: 1 } },
+    { type: "messageStop", stopReason: "end_turn" },
+  ]);
+
+  await collectEvents(streamSimple(model(), context(), {
+    sessionId: "019faf31-be4e-741a-99cf-2d0fe746b827",
+  }));
+
+  assert.equal(buildRequestCalls.length, 1);
+  assert.equal(buildRequestCalls[0].sessionId, "019faf31-be4e-741a-99cf-2d0fe746b827");
+});
+
+test("leavesSessionIdUndefinedWhenNotSuppliedByStreamOptions", async () => {
+  const { streamSimple, buildRequestCalls } = createHarness([
+    { type: "messageStart", responseId: "msg_no_session", model: "claude-sonnet-4-6" },
+    { type: "textStart", index: 0, text: "" },
+    { type: "textDelta", index: 0, text: "hi" },
+    { type: "contentBlockStop", index: 0 },
+    { type: "messageDelta", stopReason: "end_turn", usage: { output_tokens: 1 } },
+    { type: "messageStop", stopReason: "end_turn" },
+  ]);
+
+  await collectEvents(streamSimple(model(), context(), {}));
+
+  assert.equal(buildRequestCalls.length, 1);
+  assert.equal(buildRequestCalls[0].sessionId, undefined);
+});
+
 test("registeredSoftCapOpusModelSendsNativeOpusId", async () => {
   const { streamSimple, buildRequestCalls } = createHarness([
     { type: "messageStart", responseId: "msg_opus_300k", model: "claude-opus-4-7" },

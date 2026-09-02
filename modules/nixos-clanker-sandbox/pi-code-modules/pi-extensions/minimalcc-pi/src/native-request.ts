@@ -28,6 +28,8 @@ export type NativeMessagesRequestInput = {
   payload: Record<string, unknown>;
   cacheRetention?: "none" | "short" | "long";
   supportsLongCacheRetention?: boolean;
+  /** Pi's session id, forwarded to `buildNativeHeaders` as `X-Claude-Code-Session-Id`. */
+  sessionId?: string;
 };
 
 export type NativeMessagesRequest = {
@@ -169,6 +171,7 @@ export function buildNativeMessagesRequest(
     headers: buildNativeHeaders(input.accessToken, {
       ...(hasFallbacks ? { serverSideFallback: true } : {}),
       ...(manualBudgetThinking ? { interleavedThinking: true } : {}),
+      ...(input.sessionId ? { sessionId: input.sessionId } : {}),
     }),
     body: shapedPayload,
   };

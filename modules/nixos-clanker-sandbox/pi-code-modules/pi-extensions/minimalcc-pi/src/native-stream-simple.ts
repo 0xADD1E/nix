@@ -278,6 +278,7 @@ export function createNativeStreamSimple(
           payload,
           cacheRetention: options.cacheRetention,
           supportsLongCacheRetention: nativeCompat(model)?.supportsLongCacheRetention ?? true,
+          sessionId: options.sessionId,
         };
         const buildRequestForToken = (requestAccessToken: string): NativeMessagesRequest => {
           const nextRequest = buildRequest({

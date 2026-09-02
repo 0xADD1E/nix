@@ -15,7 +15,7 @@ No bundled credentials, no Anthropic API keys, no local proxy: at request time t
 
 - Provider id `claude-subscription` (native API id `claude-subscription-native`).
 - Models `claude-haiku-4-5`, `claude-sonnet-4-6`, `claude-opus-4-6`, `claude-opus-4-7`, `claude-opus-4-7-300k`, `claude-opus-4-8`, `claude-fable-5`, `claude-sonnet-5`, `claude-opus-5`, and `claude-fable-5-1` — see [Model reference](#model-reference) for context windows, output caps, and thinking behavior.
-- Native Anthropic Messages request construction with Claude Code OAuth headers; no `x-api-key`, no `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` fallback.
+- Native Anthropic Messages request construction with Claude Code OAuth headers; no `x-api-key`, no `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` fallback. Requests stamp `X-Claude-Code-Session-Id` and `X-Session-Id` with Pi's session id when the harness supplies one, so a provider proxy can group this provider's calls; both are omitted when no session id is supplied.
 - Claude Code credential discovery, account selection/import into minimalcc-owned state, and local credential diagnostics via slash commands.
 - Incremental Anthropic SSE streaming with fail-closed lifecycle validation.
 - The required Claude Code system-block shape, with Pi's prompt as the next block — see [`docs/why-system-blocks.md`](docs/why-system-blocks.md).
