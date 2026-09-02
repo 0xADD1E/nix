@@ -105,6 +105,26 @@ test("registers claude-fable-5 with adaptive thinking and an Opus refusal fallba
   assert.equal(compat?.refusalFallbackModel, "claude-opus-4-8");
 });
 
+test("registers claude-fable-5-1 with adaptive thinking and an Opus 5 refusal fallback", () => {
+  const fable = MODELS.find((model) => model.id === "claude-fable-5-1");
+  assert.ok(fable, "claude-fable-5-1 must be registered");
+  assert.equal(fable.contextWindow, 1000000);
+  assert.equal(fable.maxTokens, 128000);
+  const compat = (fable as { compat?: Record<string, unknown> }).compat;
+  assert.equal(compat?.forceAdaptiveThinking, true);
+  assert.equal(compat?.refusalFallbackModel, "claude-opus-5");
+});
+
+test("registers claude-opus-5 with adaptive thinking and no refusal fallback", () => {
+  const opus = MODELS.find((model) => model.id === "claude-opus-5");
+  assert.ok(opus, "claude-opus-5 must be registered");
+  assert.equal(opus.contextWindow, 1000000);
+  assert.equal(opus.maxTokens, 128000);
+  const compat = (opus as { compat?: Record<string, unknown> }).compat;
+  assert.equal(compat?.forceAdaptiveThinking, true);
+  assert.ok(!compat?.refusalFallbackModel, "claude-opus-5 must not declare a refusal fallback");
+});
+
 // --- payload shape ---
 
 test("fable payload uses adaptive thinking, mapped effort, and server-side fallbacks", () => {
@@ -121,6 +141,21 @@ test("fable payload omits thinking entirely when reasoning is off but keeps fall
   assert.ok(!("output_config" in payload));
   assert.ok(!("temperature" in payload), "sampling params 400 on Fable 5");
   assert.deepEqual(payload.fallbacks, [{ model: "claude-opus-4-8" }]);
+});
+
+test("fable 5.1 payload uses adaptive thinking and an Opus 5 server-side fallback", () => {
+  const payload = contextToPayload(
+    fableModel({
+      id: "claude-fable-5-1",
+      name: "claude-fable-5-1",
+      compat: { forceAdaptiveThinking: true, refusalFallbackModel: "claude-opus-5" } as never,
+    }),
+    context(),
+    { reasoning: "high" },
+  );
+  assert.deepEqual(payload.thinking, { type: "adaptive", display: "summarized" });
+  assert.deepEqual(payload.fallbacks, [{ model: "claude-opus-5" }]);
+  assert.ok(!("temperature" in payload));
 });
 
 test("models without refusalFallbackModel compat get no fallbacks parameter", () => {

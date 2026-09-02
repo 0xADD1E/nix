@@ -14,7 +14,7 @@ No bundled credentials, no Anthropic API keys, no local proxy: at request time t
 ## What it provides
 
 - Provider id `claude-subscription` (native API id `claude-subscription-native`).
-- Models `claude-haiku-4-5`, `claude-sonnet-4-6`, `claude-opus-4-6`, `claude-opus-4-7`, `claude-opus-4-7-300k`, `claude-opus-4-8`, `claude-fable-5`, and `claude-sonnet-5` — see [Model reference](#model-reference) for context windows, output caps, and thinking behavior.
+- Models `claude-haiku-4-5`, `claude-sonnet-4-6`, `claude-opus-4-6`, `claude-opus-4-7`, `claude-opus-4-7-300k`, `claude-opus-4-8`, `claude-fable-5`, `claude-sonnet-5`, `claude-opus-5`, and `claude-fable-5-1` — see [Model reference](#model-reference) for context windows, output caps, and thinking behavior.
 - Native Anthropic Messages request construction with Claude Code OAuth headers; no `x-api-key`, no `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` fallback.
 - Claude Code credential discovery, account selection/import into minimalcc-owned state, and local credential diagnostics via slash commands.
 - Incremental Anthropic SSE streaming with fail-closed lifecycle validation.
@@ -76,7 +76,7 @@ credentials=... account=... token=fresh refresh=available accounts=1
 
 If Pi reports the command as unknown, the extension did not load — check `pi list` and the install output, then re-run `pi install`. (`/claude-subscription-status` is one of four slash commands the extension registers; full reference below.)
 
-Once the status command works, open the model picker with `/model` (or `Ctrl+L`). The six models should appear under provider `claude-subscription`:
+Once the status command works, open the model picker with `/model` (or `Ctrl+L`). The ten models should appear under provider `claude-subscription`:
 
 - `claude-haiku-4-5 (claude-subscription)`
 - `claude-sonnet-4-6 (claude-subscription)`
@@ -84,7 +84,10 @@ Once the status command works, open the model picker with `/model` (or `Ctrl+L`)
 - `claude-opus-4-7 (claude-subscription)`
 - `claude-opus-4-7-300k (claude-subscription)`
 - `claude-opus-4-8 (claude-subscription)`
+- `claude-fable-5 (claude-subscription)`
 - `claude-sonnet-5 (claude-subscription)`
+- `claude-opus-5 (claude-subscription)`
+- `claude-fable-5-1 (claude-subscription)`
 
 The built-in `anthropic` provider's own Claude entries may also be listed; those are unrelated to this extension.
 
@@ -159,6 +162,8 @@ Pi exposes fixed thinking levels: `off`, `minimal`, `low`, `medium`, `high`, `xh
 | `claude-opus-4-8` | 1,000,000 | 128,000 | full Pi range; shifted upward to Claude `low`→`max` | adaptive thinking required by the API |
 | `claude-fable-5` | 1,000,000 | 128,000 | full Pi range; shifted upward to Claude `low`→`max` | adaptive thinking; server-side refusal fallback to Opus 4.8 |
 | `claude-sonnet-5` | 1,000,000 | 128,000 | full Pi range; shifted upward to Claude `low`→`max` | adaptive thinking required by the API |
+| `claude-opus-5` | 1,000,000 | 128,000 | full Pi range; shifted upward to Claude `low`→`max` | adaptive thinking required by the API |
+| `claude-fable-5-1` | 1,000,000 | 128,000 | full Pi range; shifted upward to Claude `low`→`max` | adaptive thinking; server-side refusal fallback to Opus 5 |
 
 `Output cap` is the per-model upper bound the extension enforces on its synchronous streaming Messages path. The actual `max_tokens` sent to Anthropic is `min(requestedOutputTokens + thinkingBudget, output_cap)`, so manual-thinking models always have room for both the visible reply and the thinking budget (see [`docs/current-status.md`](docs/current-status.md) § Manual thinking budgets). For manual-thinking models, Pi's `minimal`/`low`/`medium`/`high`/`xhigh` levels send `budget_tokens` of `1024`/`4096`/`10240`/`20480`/`32768`. Adaptive-only Opus models map Pi `minimal`/`low`/`medium`/`high`/`xhigh` to Claude effort `low`/`medium`/`high`/`xhigh`/`max`. Anthropic's [adaptive thinking docs](https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking) mark manual `budget_tokens` as deprecated-but-functional on Sonnet 4.6 and Opus 4.6; this package keeps the manual path for now to preserve predictable per-turn budgets. Haiku 4.5 supports extended thinking via manual `budget_tokens` but not adaptive `effort`-based thinking. Sonnet 4.6 stays at a 200,000-token context window because the Claude Code subscription path targeted by this package provides 200,000 tokens there, even though Pi's Anthropic API-key metadata may advertise a larger window.
 
@@ -166,7 +171,7 @@ These defaults are owned by [`src/models.ts`](src/models.ts). Pi's `models.json`
 
 `claude-opus-4-7-300k` is a provider-local soft-cap route: Pi sees a 300,000-token context window for selection, status, and native compaction, while this extension sends Anthropic the native `claude-opus-4-7` model id.
 
-**Why multiple Opus snapshots are exposed:** 4.6 uses manual `budget_tokens` (predictable budgets), while 4.7 and 4.8 require adaptive thinking when thinking is enabled (API-enforced; the model dynamically allocates reasoning). Detailed rationale, complementary use cases, and source citations: [`docs/model-selection.md`](docs/model-selection.md).
+**Why multiple Opus snapshots are exposed:** 4.6 uses manual `budget_tokens` (predictable budgets), while 4.7, 4.8, and 5 require adaptive thinking when thinking is enabled (API-enforced; the model dynamically allocates reasoning). Detailed rationale, complementary use cases, and source citations: [`docs/model-selection.md`](docs/model-selection.md).
 
 ## Configuration
 

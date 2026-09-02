@@ -11,7 +11,7 @@ Pi extensions for this machine, nix-managed and linked into
   Code OAuth) plus its `/claude-subscription-*` commands. Loaded through its
   `package.json` `pi.extensions` manifest.
 - [`session-headers/`](session-headers/) — extension that stamps every
-  provider request with `session-id` and `thread-id` HTTP headers (both
+  provider request with `X-Session-Id` and `X-Thread-Id` HTTP headers (both
   currently the pi session UUID) so the provider proxy can track pi sessions.
   Adapted from `@guygrigsby/pi-session` (MIT).
 - [`pi-extensions.nix`](pi-extensions.nix) — builds a store path whose

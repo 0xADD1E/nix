@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-06-06
+Updated: 2026-09-02
 
 ## Stable public interface
 
@@ -14,6 +14,8 @@ Updated: 2026-06-06
   - `claude-opus-4-7-300k`
   - `claude-opus-4-8`
   - `claude-sonnet-5`
+  - `claude-opus-5`
+  - `claude-fable-5-1`
 
 ## Implementation state
 
@@ -41,7 +43,7 @@ Streaming Anthropic Messages requests intentionally use Claude Code OAuth header
 - `Authorization: Bearer <Claude Code OAuth token>` is sent.
 - `x-api-key` / `anthropic-api-key` are never sent.
 - `anthropic-version` is `2023-06-01`.
-- Base `anthropic-beta` values are `oauth-2025-04-20,claude-code-20250219`. The `interleaved-thinking-2025-05-14` beta is appended only for manual-budget thinking models (`thinking.type === "enabled"`: Haiku 4.5, Sonnet 4.6, Opus 4.6); adaptive-thinking models (Opus 4.7+, Fable 5, Sonnet 5) imply interleaved thinking server-side and omit it.
+- Base `anthropic-beta` values are `oauth-2025-04-20,claude-code-20250219`. The `interleaved-thinking-2025-05-14` beta is appended only for manual-budget thinking models (`thinking.type === "enabled"`: Haiku 4.5, Sonnet 4.6, Opus 4.6); adaptive-thinking models (Opus 4.7+, Fable 5/5.1, Sonnet 5) imply interleaved thinking server-side and omit it.
 - Streaming requests do not include eager/fine-grained tool streaming, token-efficient-tools, or Message Batches-only 300k-output betas.
 - Tool entries contain only `name`, `description`, `input_schema`, and optional `cache_control` on the final cached tool.
 - `tool_choice` is omitted entirely, so Anthropic applies its `auto` default and parallel tool calls are allowed.
@@ -62,6 +64,8 @@ This matrix is the human-readable mirror of the `MODELS` constants in `src/model
 | `claude-opus-4-8` | `claude-opus-4-8` | 1M | 128k | adaptive | current edit/tool-call focus model |
 | `claude-fable-5` | `claude-fable-5` | 1M | 128k | adaptive (always on; `thinking` omitted when reasoning is off) | server-side refusal fallback to `claude-opus-4-8` (`fallbacks` + `server-side-fallback-2026-06-01` beta) |
 | `claude-sonnet-5` | `claude-sonnet-5` | 1M | 128k | adaptive | subscription OAuth; 1M is the only context variant |
+| `claude-opus-5` | `claude-opus-5` | 1M | 128k | adaptive | same request shape as Opus 4.8; no refusal fallback |
+| `claude-fable-5-1` | `claude-fable-5-1` | 1M | 128k | adaptive (always on; `thinking` omitted when reasoning is off) | server-side refusal fallback to `claude-opus-5` (`fallbacks` + `server-side-fallback-2026-06-01` beta) |
 
 Invariants enforced by tests:
 
@@ -102,11 +106,11 @@ Manual-thinking models (`claude-haiku-4-5`, `claude-sonnet-4-6`, `claude-opus-4-
 - `thinkingBudget` is the Pi thinking level mapped to `1024` / `4096` / `10240` / `20480` / `32768` (for `minimal` / `low` / `medium` / `high` / `xhigh`).
 - `output_cap` is the per-model upper bound declared in `src/models.ts` (Haiku 4.5 and Sonnet 4.6: `64000`; Opus 4.6, 4.7, and 4.8: `128000`).
 
-This composition is what `contextToPayload` in `src/native-stream-simple.ts` actually sends. It exists so that Pi 0.75 compaction (which routes summary requests through the custom provider with `maxTokens ≈ 8192` while extension thinking budgets reach `20480`/`32768`) cannot produce `budget_tokens >= max_tokens`, which Anthropic rejects with `400 invalid_request_error`. When the per-model `output_cap` would force `max_tokens <= budget_tokens`, the thinking budget is reduced (down to Anthropic's `1024` minimum) or the thinking block is omitted entirely. Opus 4.7 and 4.8 adaptive-thinking paths do not use this composition; the API allocates reasoning dynamically when thinking is enabled. These output caps are the enforced synchronous streaming caps. Sonnet 4.6 intentionally keeps a 200,000-token context window because this package targets Claude Code subscription routing, not the larger Anthropic API-key window advertised by Pi's built-in metadata.
+This composition is what `contextToPayload` in `src/native-stream-simple.ts` actually sends. It exists so that Pi 0.75 compaction (which routes summary requests through the custom provider with `maxTokens ≈ 8192` while extension thinking budgets reach `20480`/`32768`) cannot produce `budget_tokens >= max_tokens`, which Anthropic rejects with `400 invalid_request_error`. When the per-model `output_cap` would force `max_tokens <= budget_tokens`, the thinking budget is reduced (down to Anthropic's `1024` minimum) or the thinking block is omitted entirely. Opus 4.7, 4.8, and 5 adaptive-thinking paths do not use this composition; the API allocates reasoning dynamically when thinking is enabled. These output caps are the enforced synchronous streaming caps. Sonnet 4.6 intentionally keeps a 200,000-token context window because this package targets Claude Code subscription routing, not the larger Anthropic API-key window advertised by Pi's built-in metadata.
 
 Covered by `manual-budget thinking ...` cases in `tests/native-stream-simple.test.ts`.
 
-Adaptive-only models (`claude-opus-4-7`, `claude-opus-4-7-300k`, `claude-opus-4-8`, `claude-sonnet-5`) use `thinking: { type: "adaptive", display: "summarized" }` when Pi reasoning is enabled and map Pi `minimal` / `low` / `medium` / `high` / `xhigh` to Claude `effort` `low` / `medium` / `high` / `xhigh` / `max`.
+Adaptive-only models (`claude-opus-4-7`, `claude-opus-4-7-300k`, `claude-opus-4-8`, `claude-sonnet-5`, `claude-opus-5`) use `thinking: { type: "adaptive", display: "summarized" }` when Pi reasoning is enabled and map Pi `minimal` / `low` / `medium` / `high` / `xhigh` to Claude `effort` `low` / `medium` / `high` / `xhigh` / `max`. Fable 5/5.1 use the same adaptive shape but omit `thinking` entirely when Pi reasoning is off (explicit disabled 400s), and their refusal fallbacks are added as a `fallbacks` request parameter.
 
 ## Cache-retention behavior
 

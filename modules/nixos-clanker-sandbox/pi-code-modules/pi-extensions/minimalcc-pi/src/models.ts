@@ -17,7 +17,7 @@ export type AnthropicCompat = AnthropicMessagesCompat & {
   nativeModelId?: string;
   /**
    * Native model id to retry on server-side when Anthropic safety classifiers
-   * decline a request (Fable 5 `stop_reason: "refusal"`). Sent as the
+   * decline a request (Fable `stop_reason: "refusal"`). Sent as the
    * `fallbacks` request parameter under the server-side fallback beta so the
    * model switch happens in one round trip without re-reading the context.
    */
@@ -84,4 +84,13 @@ export const MODELS = [
   // and only variant) and a 128,000-token synchronous output cap. Same request
   // shape as the adaptive Opus models, with no refusal fallback.
   claudeSubscriptionModel("claude-sonnet-5", "Claude Sonnet 5 (Claude Code subscription)", 1000000, 128000, CLAUDE_SUBSCRIPTION_ADAPTIVE_OPUS_THINKING_LEVEL_MAP, { forceAdaptiveThinking: true }),
+  // Opus 5: same adaptive-only request shape as Opus 4.8 and Sonnet 5 —
+  // 1,000,000-token context, 128,000-token synchronous output cap, shifted
+  // Pi-effort mapping, no refusal fallback.
+  claudeSubscriptionModel("claude-opus-5", "Claude Opus 5 (Claude Code subscription)", 1000000, 128000, CLAUDE_SUBSCRIPTION_ADAPTIVE_OPUS_THINKING_LEVEL_MAP, { forceAdaptiveThinking: true }),
+  // Fable 5.1: same always-on adaptive thinking shape as Fable 5 (explicit
+  // adaptive accepted; explicit disabled 400s, so the no-reasoning path omits
+  // `thinking`; sampling params rejected). The server-side refusal fallback
+  // follows the newest Opus snapshot, mirroring how Fable 5 targets Opus 4.8.
+  claudeSubscriptionModel("claude-fable-5-1", "Claude Fable 5.1 (Claude Code subscription)", 1000000, 128000, CLAUDE_SUBSCRIPTION_ADAPTIVE_OPUS_THINKING_LEVEL_MAP, { forceAdaptiveThinking: true, refusalFallbackModel: "claude-opus-5" }),
 ] as const;

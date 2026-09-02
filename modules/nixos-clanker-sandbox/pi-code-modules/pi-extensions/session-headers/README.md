@@ -1,6 +1,6 @@
 # session-headers
 
-Stamp every pi provider request with `session-id` and `thread-id` HTTP
+Stamp every pi provider request with `X-Session-Id` and `X-Thread-Id` HTTP
 headers so a provider proxy can group a session's calls.
 
 pi sends no session identifier on LLM requests, so a proxy cannot group a
@@ -9,8 +9,8 @@ the sessions view is noise. This extension stamps two headers on every
 provider request via pi's `before_provider_headers` hook:
 
 ```
-session-id: 019faf31-be4e-741a-99cf-2d0fe746b827
-thread-id:  019faf31-be4e-741a-99cf-2d0fe746b827
+X-Session-Id: 019faf31-be4e-741a-99cf-2d0fe746b827
+X-Thread-Id:  019faf31-be4e-741a-99cf-2d0fe746b827
 ```
 
 Both carry the session's UUID (the same one in the session filename under

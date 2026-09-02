@@ -6,8 +6,8 @@
  * one-off. This extension stamps two headers on every provider request via
  * pi's `before_provider_headers` hook:
  *
- *   session-id: <session uuid>
- *   thread-id:  <session uuid>
+ *   X-Session-Id: <session uuid>
+ *   X-Thread-Id:  <session uuid>
  *
  * The UUID is the session's own (the same one in the session filename under
  * `~/.pi/agent/sessions/`). For the moment the same UUID is used for both
@@ -26,7 +26,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 export default function sessionHeaders(pi: ExtensionAPI): void {
 	pi.on("before_provider_headers", (event, ctx) => {
 		const sessionId = ctx.sessionManager.getSessionId();
-		event.headers["session-id"] = sessionId;
-		event.headers["thread-id"] = sessionId;
+		event.headers["X-Session-Id"] = sessionId;
+		event.headers["X-Thread-Id"] = sessionId;
 	});
 }

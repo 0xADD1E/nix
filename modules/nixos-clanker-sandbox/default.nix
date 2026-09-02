@@ -60,7 +60,7 @@ in
       };
       services.piExtensions = {
         enable=true;
-        package = pi-extensions;
+        package = clankerPackages.pi-extensions;
       };
 
       environment.sessionVariables = {
