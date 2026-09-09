@@ -19,6 +19,7 @@ in
       "/home/kaja/.claude" = { hostPath = "/home/kaja/Documents/Sandbox/.claude"; isReadOnly = false; };
       "/home/kaja/.pi" = { hostPath = "/home/kaja/Documents/Sandbox/.pi"; isReadOnly = false; };
       "/home/kaja/.vigolium" = { hostPath = "/home/kaja/Documents/Sandbox/.vigolium"; isReadOnly = false; };
+      "/home/kaja/nuclei-templates" = { hostPath = "/home/kaja/Documents/Sandbox/.nuclei-templates"; isReadOnly = false; };
       "/home/kaja/.cache" = { hostPath = "/home/kaja/Documents/Sandbox/.cache"; isReadOnly = false; };
     };
     config = { pkgs, lib, ... }: {
