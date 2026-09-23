@@ -1,0 +1,323 @@
+diff --git a/docs/agentic-scan/olium-agent.md b/docs/agentic-scan/olium-agent.md
+index f2e2ac9..db7242d 100644
+--- a/docs/agentic-scan/olium-agent.md
++++ b/docs/agentic-scan/olium-agent.md
+@@ -133,7 +133,7 @@ The built-in registry currently contains nine tools:
+ | `ls` | yes | List a directory. |
+ | `grep` | yes | Regex search — uses ripgrep when available, else native Go regex. Params: `pattern`, `path`, `glob`, `max_matches` (200), `ignore_case`. |
+ | `glob` | yes | Glob pattern → paths. |
+-| `web_fetch` | yes | Fetch a URL. Two modes: `http` (default, fast) and `browser` (delegates to `agent-browser` for SPA / JS-heavy pages). Params: `url`, `method`, `headers`, `body`, `max_bytes`, `mode`, `wait_selector`, `wait_ms`. |
++| `web_fetch` | yes | Fetch a URL. Two modes: `http` (default, fast) and `browser` (delegates to `agent-browser` for SPA / JS-heavy pages). Params: `url`, `method`, `headers`, `body`, `max_bytes`, `mode`, `wait_selector`, `wait_ms`, `cookie_jar` (http mode: name of an in-memory cookie jar shared across calls, so a login's cookies carry into later fetches). |
+ | `browser_probe` | yes | Probe a page with the browser integration and capture browser-visible behavior. |
+ 
+ The `IsReadOnly()` flag is what the engine uses to decide whether to fan out a turn's tool calls in parallel. `bash` runs **without an approval prompt** (yolo mode) — only the catastrophic-pattern guard prevents disasters. The `ApprovalFn` parameter on `RegisterBuiltins` is wired but unused today; it's there for future plugin-installed tools.
+diff --git a/pkg/olium/tool/web.go b/pkg/olium/tool/web.go
+index bc98a00..bbddde1 100644
+--- a/pkg/olium/tool/web.go
++++ b/pkg/olium/tool/web.go
+@@ -6,12 +6,16 @@ import (
+ 	"fmt"
+ 	"io"
+ 	"net/http"
++	"net/http/cookiejar"
+ 	urlpkg "net/url"
+ 	"sort"
+ 	"strconv"
+ 	"strings"
++	"sync"
+ 	"time"
+ 
++	"golang.org/x/net/publicsuffix"
++
+ 	"github.com/vigolium/vigolium/pkg/httpmsg"
+ 	"github.com/vigolium/vigolium/pkg/spitolas"
+ )
+@@ -41,12 +45,24 @@ type webFetchTool struct {
+ 	// without a separate ingest step. Nil sink disables capture.
+ 	captureSink    spitolas.CaptureSink
+ 	captureProject string
++
++	// cookieJars holds one in-memory cookie jar per cookie_jar name so that
++	// fetches naming the same jar share cookie state across requests (login →
++	// authenticated follow-up). Jars are process-lifetime only — nothing is
++	// written to disk. The stdlib jar is safe for concurrent use, so the
++	// engine's read-only parallel fan-out on the same name needs no lock
++	// beyond the one guarding map creation.
++	jarMu      sync.Mutex
++	cookieJars map[string]http.CookieJar
+ }
+ 
+ // NewWebFetch returns the no-capture variant. Used by TUI chat, tests, and
+ // other callers that don't have a database wired.
+ func NewWebFetch() Tool {
+-	return &webFetchTool{client: &http.Client{Timeout: 30 * time.Second}}
++	return &webFetchTool{
++		client:     &http.Client{Timeout: 30 * time.Second},
++		cookieJars: map[string]http.CookieJar{},
++	}
+ }
+ 
+ // NewWebFetchWithCapture wires a CaptureSink so every successful fetch is
+@@ -61,6 +77,7 @@ func NewWebFetchWithCapture(sink spitolas.CaptureSink, projectUUID string) Tool
+ 		client:         &http.Client{Timeout: 30 * time.Second},
+ 		captureSink:    sink,
+ 		captureProject: projectUUID,
++		cookieJars:     map[string]http.CookieJar{},
+ 	}
+ }
+ 
+@@ -74,10 +91,12 @@ func (*webFetchTool) Category() string { return CategoryBuiltin }
+ // browser mode writes many records per call — so it is NOT parallel-safe:
+ // concurrent capturing fetches race on the shared record store. It can also
+ // issue arbitrary (state-changing) methods. Only the no-capture variant
+-// (TUI/query, no DB wired) is genuinely read-only.
++// (TUI/query, no DB wired) is genuinely read-only: its cookie_jars are
++// in-memory stdlib jars (safe for concurrent use), so parallel fan-out on the
++// same cookie_jar name is race-free and writes nothing to disk.
+ func (w *webFetchTool) IsReadOnly() bool { return w.captureSink == nil }
+ func (*webFetchTool) Description() string {
+-	return "Fetch a URL. Default mode is plain HTTP (fast, returns raw response, one record persisted). Set mode='browser' to render via headless Chromium (handles JS SPAs, client-side routing) — every XHR/fetch the page issues during render is also captured, so a single browser fetch typically produces many http_records. Use browser mode when the initial HTTP response is empty or missing content that clearly depends on JavaScript. HTTP-mode returns Details.record_uuid; browser-mode persists multiple records — call query_records with the target hostname to enumerate them."
++	return "Fetch a URL. Default mode is plain HTTP (fast, returns raw response, one record persisted). Set mode='browser' to render via headless Chromium (handles JS SPAs, client-side routing) — every XHR/fetch the page issues during render is also captured, so a single browser fetch typically produces many http_records. Use browser mode when the initial HTTP response is empty or missing content that clearly depends on JavaScript. HTTP-mode returns Details.record_uuid; browser-mode persists multiple records — call query_records with the target hostname to enumerate them. Pass cookie_jar=<name> (http mode) to carry cookies across fetches: a login's Set-Cookie is stored under that name and later fetches naming the same jar send it back — useful for login → authenticated follow-ups. Jars are in-memory and last only for this run."
+ }
+ func (*webFetchTool) Schema() map[string]any {
+ 	return map[string]any{
+@@ -93,6 +112,10 @@ func (*webFetchTool) Schema() map[string]any {
+ 			"method":  map[string]any{"type": "string", "default": "GET", "description": "HTTP method (http mode only)."},
+ 			"headers": map[string]any{"type": "object", "description": "Extra request headers (http mode only)."},
+ 			"body":    map[string]any{"type": "string", "description": "Request body (http mode only)."},
++			"cookie_jar": map[string]any{
++				"type":        "string",
++				"description": "(http mode only; ignored in browser mode) Name of a cookie jar to persist cookies under. Cookies already in the jar are sent with the request — including on redirect hops — and Set-Cookie responses are stored back into it, so a login followed by authenticated fetches under the same name keeps its session. In-memory, lives only for this agent run. Omit to fetch without cookie persistence.",
++			},
+ 			"max_bytes": map[string]any{
+ 				"type":        "integer",
+ 				"description": "Truncate response body after N bytes. Default 512000.",
+@@ -155,12 +178,32 @@ func (w *webFetchTool) executeHTTP(ctx context.Context, url string, args map[str
+ 		}
+ 	}
+ 
++	// cookie_jar (http mode only): attach a per-name in-memory jar via a
++	// shallow client copy so net/http carries the jar's cookies on every
++	// redirect hop and folds every hop's Set-Cookie back into the jar — the
++	// classic login flow (POST /login → 302 Set-Cookie → GET /home) works in
++	// one call. The shared w.client stays jar-less, so calls without a
++	// cookie_jar keep today's stateless behavior.
++	cookieJarName, _ := args["cookie_jar"].(string)
++	var cj http.CookieJar
++	client := w.client
++	if cookieJarName != "" {
++		var jerr error
++		cj, jerr = w.jarFor(cookieJarName)
++		if jerr != nil {
++			return Result{Content: fmt.Sprintf("cookie_jar: %v", jerr), IsError: true}, nil
++		}
++		c := *w.client
++		c.Jar = cj
++		client = &c
++	}
++
+ 	maxBytes := int64(512_000)
+ 	if v, ok := args["max_bytes"].(float64); ok && int64(v) > 0 {
+ 		maxBytes = int64(v)
+ 	}
+ 
+-	resp, err := w.client.Do(req)
++	resp, err := client.Do(req)
+ 	if err != nil {
+ 		return Result{Content: fmt.Sprintf("request failed: %v", err), IsError: true}, nil
+ 	}
+@@ -190,6 +233,14 @@ func (w *webFetchTool) executeHTTP(ctx context.Context, url string, args map[str
+ 		fmt.Fprintf(&out, "\n\n[truncated at %d bytes]", maxBytes)
+ 	}
+ 
++	// Surface jar state in Content (the model sees Content, not Details) and
++	// in Details for the TUI. resp.Request.URL is the final URL after any
++	// redirects — the cookies that matter for the follow-up request.
++	if cj != nil {
++		cookieCount := len(cj.Cookies(resp.Request.URL))
++		fmt.Fprintf(&out, "\n\n[cookie_jar: %s — %d cookies]", cookieJarName, cookieCount)
++	}
++
+ 	details := map[string]any{
+ 		"mode":         "http",
+ 		"status":       resp.StatusCode,
+@@ -197,6 +248,10 @@ func (w *webFetchTool) executeHTTP(ctx context.Context, url string, args map[str
+ 		"bytes":        len(raw),
+ 		"truncated":    truncated,
+ 	}
++	if cj != nil {
++		details["cookie_jar"] = cookieJarName
++		details["cookie_count"] = len(cj.Cookies(resp.Request.URL))
++	}
+ 
+ 	// Persist for downstream tools (query_records, inspect_record,
+ 	// replay_request). Capture failures are non-fatal — the model still
+@@ -211,6 +266,24 @@ func (w *webFetchTool) executeHTTP(ctx context.Context, url string, args map[str
+ 	}, nil
+ }
+ 
++// jarFor returns the in-memory cookie jar for name, creating it on first
++// use. Jars are keyed by the cookie_jar argument so calls naming the same
++// jar share state across requests. They are process-lifetime only: no disk,
++// no cross-run persistence.
++func (w *webFetchTool) jarFor(name string) (http.CookieJar, error) {
++	w.jarMu.Lock()
++	defer w.jarMu.Unlock()
++	if cj, ok := w.cookieJars[name]; ok {
++		return cj, nil
++	}
++	cj, err := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
++	if err != nil {
++		return nil, fmt.Errorf("create jar %q: %w", name, err)
++	}
++	w.cookieJars[name] = cj
++	return cj, nil
++}
++
+ // persistHTTPFetch serialises the just-completed request/response pair into
+ // raw HTTP bytes and hands it to the capture sink. Returns the new record's
+ // UUID (or empty when capture is disabled or fails). All errors are
+diff --git a/pkg/olium/tool/web_test.go b/pkg/olium/tool/web_test.go
+index dcaa26f..94b668e 100644
+--- a/pkg/olium/tool/web_test.go
++++ b/pkg/olium/tool/web_test.go
+@@ -34,6 +34,139 @@ func TestWebFetchIsReadOnly(t *testing.T) {
+ 	}
+ }
+ 
++// TestWebFetchCookieJarPersistsAcrossCalls locks in the cookie_jar parameter:
++// a cookie set by the first response must be sent by the second request when
++// both name the same jar, must not leak into a differently named jar, and a
++// jar-less call must keep the historical stateless behavior.
++func TestWebFetchCookieJarPersistsAcrossCalls(t *testing.T) {
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.URL.Path != "/dashboard" {
++			http.SetCookie(w, &http.Cookie{Name: "sid", Value: "secret-123", Path: "/"})
++			_, _ = w.Write([]byte("logged in"))
++			return
++		}
++		if c, err := r.Cookie("sid"); err == nil {
++			_, _ = w.Write([]byte("SID=" + c.Value))
++		} else {
++			_, _ = w.Write([]byte("NO-COOKIE"))
++		}
++	}))
++	defer srv.Close()
++
++	fetch := NewWebFetch()
++	ctx := context.Background()
++
++	res1, err := fetch.Execute(ctx, map[string]any{
++		"url":        srv.URL + "/login",
++		"cookie_jar": "t-session",
++	}, nil)
++	if err != nil {
++		t.Fatalf("fetch 1: %v", err)
++	}
++	if res1.IsError {
++		t.Fatalf("fetch 1 unexpected error: %s", res1.Content)
++	}
++	if !strings.Contains(res1.Content, "[cookie_jar: t-session — 1 cookies]") {
++		t.Errorf("fetch 1 should report one stored cookie, got:\n%s", res1.Content)
++	}
++	if got, _ := res1.Details["cookie_jar"].(string); got != "t-session" {
++		t.Errorf("details cookie_jar = %q, want t-session", got)
++	}
++	if got, _ := res1.Details["cookie_count"].(int); got != 1 {
++		t.Errorf("details cookie_count = %d, want 1", got)
++	}
++
++	res2, err := fetch.Execute(ctx, map[string]any{
++		"url":        srv.URL + "/dashboard",
++		"cookie_jar": "t-session",
++	}, nil)
++	if err != nil {
++		t.Fatalf("fetch 2: %v", err)
++	}
++	if res2.IsError {
++		t.Fatalf("fetch 2 unexpected error: %s", res2.Content)
++	}
++	if !strings.Contains(res2.Content, "SID=secret-123") {
++		t.Errorf("fetch 2 should carry the jar cookie, got:\n%s", res2.Content)
++	}
++
++	// A differently named jar starts empty.
++	res3, err := fetch.Execute(ctx, map[string]any{
++		"url":        srv.URL + "/dashboard",
++		"cookie_jar": "t-other",
++	}, nil)
++	if err != nil {
++		t.Fatalf("fetch 3: %v", err)
++	}
++	if !strings.Contains(res3.Content, "NO-COOKIE") {
++		t.Errorf("fetch 3 (other jar) must not see t-session's cookie, got:\n%s", res3.Content)
++	}
++
++	// No cookie_jar: default stateless behavior is unchanged.
++	res4, err := fetch.Execute(ctx, map[string]any{"url": srv.URL + "/dashboard"}, nil)
++	if err != nil {
++		t.Fatalf("fetch 4: %v", err)
++	}
++	if !strings.Contains(res4.Content, "NO-COOKIE") {
++		t.Errorf("fetch 4 (no jar) must be stateless, got:\n%s", res4.Content)
++	}
++	if _, ok := res4.Details["cookie_jar"]; ok {
++		t.Error("fetch 4 (no jar) must not set details.cookie_jar")
++	}
++}
++
++// TestWebFetchCookieJarRedirect locks in the client.Jar wiring: the classic
++// login flow sets the session cookie on an intermediate 302, not the final
++// response. A cookie attached manually to the first request would be missed;
++// with client.Jar set, net/http feeds every hop's Set-Cookie back into the
++// jar and sends it on the subsequent hops of the same call.
++func TestWebFetchCookieJarRedirect(t *testing.T) {
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		switch r.URL.Path {
++		case "/login":
++			http.SetCookie(w, &http.Cookie{Name: "sess", Value: "abc", Path: "/"})
++			http.Redirect(w, r, "/home", http.StatusFound)
++		case "/home":
++			if c, err := r.Cookie("sess"); err == nil {
++				_, _ = w.Write([]byte("HOME-SEES-" + c.Value))
++			} else {
++				_, _ = w.Write([]byte("HOME-NONE"))
++			}
++		}
++	}))
++	defer srv.Close()
++
++	fetch := NewWebFetch()
++	ctx := context.Background()
++
++	res, err := fetch.Execute(ctx, map[string]any{
++		"url":        srv.URL + "/login",
++		"method":     "POST",
++		"cookie_jar": "t-redirect",
++	}, nil)
++	if err != nil {
++		t.Fatalf("login fetch: %v", err)
++	}
++	if res.IsError {
++		t.Fatalf("login fetch unexpected error: %s", res.Content)
++	}
++	if !strings.Contains(res.Content, "HOME-SEES-abc") {
++		t.Errorf("redirect target should receive the intermediate 302's cookie, got:\n%s", res.Content)
++	}
++
++	// The jar must also carry the cookie into a later, separate call.
++	res2, err := fetch.Execute(ctx, map[string]any{
++		"url":        srv.URL + "/home",
++		"cookie_jar": "t-redirect",
++	}, nil)
++	if err != nil {
++		t.Fatalf("follow-up fetch: %v", err)
++	}
++	if !strings.Contains(res2.Content, "HOME-SEES-abc") {
++		t.Errorf("follow-up fetch should carry the jar cookie, got:\n%s", res2.Content)
++	}
++}
++
+ // TestWebFetchTruncationBoundary locks in the off-by-one fix: a body landing
+ // exactly on max_bytes is complete, not truncated; a body one byte over is
+ // truncated and trimmed back to the cap.

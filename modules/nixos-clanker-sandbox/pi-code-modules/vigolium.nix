@@ -233,6 +233,17 @@ buildGo127Module (finalAttrs: {
 
   src = src;
 
+  # Local patch: adds a cookie_jar (string) parameter to the web_fetch agent
+  # tool (pkg/olium/tool/web.go). Naming a jar attaches an in-memory
+  # cookie jar (via a per-call client shallow copy, so cookies set on
+  # intermediate redirect hops are captured too) that persists cookies
+  # across fetches for the lifetime of the agent run — e.g. a login's
+  # Set-Cookie is carried into later authenticated fetches under the same
+  # name. In-memory only: no disk writes, IsReadOnly semantics unchanged.
+  # Also adds unit tests (pkg/olium/tool/web_test.go) and updates the
+  # tool table in docs/agentic-scan/olium-agent.md.
+  patches = [ ./vigolium-cookie-jar.patch ];
+
   # The audit harness and jstangle host helper are built separately above and
   # staged into their go:embed paths before the Go build proceeds.
   preBuild = ''
