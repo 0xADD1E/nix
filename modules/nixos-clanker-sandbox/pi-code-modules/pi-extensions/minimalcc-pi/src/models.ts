@@ -93,4 +93,10 @@ export const MODELS = [
   // `thinking`; sampling params rejected). The server-side refusal fallback
   // follows the newest Opus snapshot, mirroring how Fable 5 targets Opus 4.8.
   claudeSubscriptionModel("claude-fable-5-1", "Claude Fable 5.1 (Claude Code subscription)", 1000000, 128000, CLAUDE_SUBSCRIPTION_ADAPTIVE_OPUS_THINKING_LEVEL_MAP, { forceAdaptiveThinking: true, refusalFallbackModel: "claude-opus-5" }),
+  // Opus 5.5: same adaptive-only request shape as Opus 5 — 1,000,000-token
+  // context, 128,000-token synchronous output cap, shifted Pi-effort mapping
+  // — with a server-side refusal fallback to Opus 4.8 (`fallbacks` +
+  // `server-side-fallback-2026-06-01` beta), unlike Opus 5's no-fallback
+  // shape.
+  claudeSubscriptionModel("claude-opus-5-5", "Claude Opus 5.5 (Claude Code subscription)", 1000000, 128000, CLAUDE_SUBSCRIPTION_ADAPTIVE_OPUS_THINKING_LEVEL_MAP, { forceAdaptiveThinking: true, refusalFallbackModel: "claude-opus-4-8" }),
 ] as const;

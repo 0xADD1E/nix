@@ -125,6 +125,16 @@ test("registers claude-opus-5 with adaptive thinking and no refusal fallback", (
   assert.ok(!compat?.refusalFallbackModel, "claude-opus-5 must not declare a refusal fallback");
 });
 
+test("registers claude-opus-5-5 with adaptive thinking and an Opus 4.8 refusal fallback", () => {
+  const opus = MODELS.find((model) => model.id === "claude-opus-5-5");
+  assert.ok(opus, "claude-opus-5-5 must be registered");
+  assert.equal(opus.contextWindow, 1000000);
+  assert.equal(opus.maxTokens, 128000);
+  const compat = (opus as { compat?: Record<string, unknown> }).compat;
+  assert.equal(compat?.forceAdaptiveThinking, true);
+  assert.equal(compat?.refusalFallbackModel, "claude-opus-4-8");
+});
+
 // --- payload shape ---
 
 test("fable payload uses adaptive thinking, mapped effort, and server-side fallbacks", () => {
@@ -166,6 +176,21 @@ test("models without refusalFallbackModel compat get no fallbacks parameter", ()
   );
 
   assert.ok(!("fallbacks" in payload));
+});
+
+test("opus 5.5 payload uses adaptive thinking and an Opus 4.8 server-side fallback", () => {
+  const payload = contextToPayload(
+    fableModel({
+      id: "claude-opus-5-5",
+      name: "claude-opus-5-5",
+      compat: { forceAdaptiveThinking: true, refusalFallbackModel: "claude-opus-4-8" } as never,
+    }),
+    context(),
+    { reasoning: "high" },
+  );
+  assert.deepEqual(payload.thinking, { type: "adaptive", display: "summarized" });
+  assert.deepEqual(payload.fallbacks, [{ model: "claude-opus-4-8" }]);
+  assert.ok(!("temperature" in payload));
 });
 
 // --- headers ---

@@ -13,9 +13,11 @@ Updated: 2026-09-02
   - `claude-opus-4-7`
   - `claude-opus-4-7-300k`
   - `claude-opus-4-8`
+  - `claude-fable-5`
   - `claude-sonnet-5`
   - `claude-opus-5`
   - `claude-fable-5-1`
+  - `claude-opus-5-5`
 
 ## Implementation state
 
@@ -43,7 +45,7 @@ Streaming Anthropic Messages requests intentionally use Claude Code OAuth header
 - `Authorization: Bearer <Claude Code OAuth token>` is sent.
 - `x-api-key` / `anthropic-api-key` are never sent.
 - `anthropic-version` is `2023-06-01`.
-- Base `anthropic-beta` values are `oauth-2025-04-20,claude-code-20250219`. The `interleaved-thinking-2025-05-14` beta is appended only for manual-budget thinking models (`thinking.type === "enabled"`: Haiku 4.5, Sonnet 4.6, Opus 4.6); adaptive-thinking models (Opus 4.7+, Fable 5/5.1, Sonnet 5) imply interleaved thinking server-side and omit it.
+- Base `anthropic-beta` values are `oauth-2025-04-20,claude-code-20250219`. The `interleaved-thinking-2025-05-14` beta is appended only for manual-budget thinking models (`thinking.type === "enabled"`: Haiku 4.5, Sonnet 4.6, Opus 4.6); adaptive-thinking models (Opus 4.7+, Fable 5/5.1, Sonnet 5, Opus 5.5) imply interleaved thinking server-side and omit it.
 - `X-Claude-Code-Session-Id` and `X-Session-Id` both carry Pi's session id when supplied by the caller (the same value on both headers); neither is a real Claude Code session id (this package has no access to one), and requests built without a session id omit both headers entirely. `X-Session-Id` uses the same header name as the standalone `session-headers` extension so a proxy can key off one name across providers, but this provider sets it directly since it never receives that extension's `before_provider_headers` hook.
 - Streaming requests do not include eager/fine-grained tool streaming, token-efficient-tools, or Message Batches-only 300k-output betas.
 - Tool entries contain only `name`, `description`, `input_schema`, and optional `cache_control` on the final cached tool.
@@ -67,6 +69,7 @@ This matrix is the human-readable mirror of the `MODELS` constants in `src/model
 | `claude-sonnet-5` | `claude-sonnet-5` | 1M | 128k | adaptive | subscription OAuth; 1M is the only context variant |
 | `claude-opus-5` | `claude-opus-5` | 1M | 128k | adaptive | same request shape as Opus 4.8; no refusal fallback |
 | `claude-fable-5-1` | `claude-fable-5-1` | 1M | 128k | adaptive (always on; `thinking` omitted when reasoning is off) | server-side refusal fallback to `claude-opus-5` (`fallbacks` + `server-side-fallback-2026-06-01` beta) |
+| `claude-opus-5-5` | `claude-opus-5-5` | 1M | 128k | adaptive | same request shape as Opus 5; server-side refusal fallback to `claude-opus-4-8` (`fallbacks` + `server-side-fallback-2026-06-01` beta) |
 
 Invariants enforced by tests:
 
@@ -111,7 +114,7 @@ This composition is what `contextToPayload` in `src/native-stream-simple.ts` act
 
 Covered by `manual-budget thinking ...` cases in `tests/native-stream-simple.test.ts`.
 
-Adaptive-only models (`claude-opus-4-7`, `claude-opus-4-7-300k`, `claude-opus-4-8`, `claude-sonnet-5`, `claude-opus-5`) use `thinking: { type: "adaptive", display: "summarized" }` when Pi reasoning is enabled and map Pi `minimal` / `low` / `medium` / `high` / `xhigh` to Claude `effort` `low` / `medium` / `high` / `xhigh` / `max`. Fable 5/5.1 use the same adaptive shape but omit `thinking` entirely when Pi reasoning is off (explicit disabled 400s), and their refusal fallbacks are added as a `fallbacks` request parameter.
+Adaptive-only models (`claude-opus-4-7`, `claude-opus-4-7-300k`, `claude-opus-4-8`, `claude-sonnet-5`, `claude-opus-5`, `claude-opus-5-5`) use `thinking: { type: "adaptive", display: "summarized" }` when Pi reasoning is enabled and map Pi `minimal` / `low` / `medium` / `high` / `xhigh` to Claude `effort` `low` / `medium` / `high` / `xhigh` / `max`. Fable 5/5.1 use the same adaptive shape but omit `thinking` entirely when Pi reasoning is off (explicit disabled 400s), and their refusal fallbacks are added as a `fallbacks` request parameter. `claude-opus-5-5` also carries a refusal-fallback `fallbacks` parameter (targeting `claude-opus-4-8`) despite using the always-adaptive (not always-on-thinking) Opus request shape.
 
 ## Cache-retention behavior
 
