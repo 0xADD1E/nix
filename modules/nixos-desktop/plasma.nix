@@ -9,6 +9,8 @@
   ];
   environment.systemPackages = [
     pkgs.kdePackages.konqueror
+    pkgs.kdePackages.kio-gdrive
+    pkgs.kdePackages.kio-zeroconf
 
     # Nextcloud Auth
     pkgs.kdePackages.kaccounts-providers
@@ -17,6 +19,14 @@
     pkgs.nextcloud-client
     pkgs.kdePackages.signond
     pkgs.kdePackages.signon-kwallet-extension
+
+    # Organiser
+    pkgs.kdePackages.zanshin
+    pkgs.kdePackages.kontact
+
+    # Desktop & Layout
+    pkgs.kdePackages.dynamic-workspaces
+    #pkgs.kdePackages.krohnkite #Tiling window manager
 
     pkgs.kdePackages.kleopatra
     pkgs.pinentry-all

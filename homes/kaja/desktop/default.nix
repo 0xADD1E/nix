@@ -21,6 +21,7 @@
     libreoffice
     jetbrains-toolbox
     moonlight-qt
+    gimp-with-plugins
   ];
   programs.mpv.enable = true;
   services.kdeconnect = {
