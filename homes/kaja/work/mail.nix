@@ -144,22 +144,6 @@
       };
       thunderbird.enable = true;
     };
-    Fxpig = {
-      enable = true;
-      flavor = "gmail.com";
-
-      address = lib.strings.join "@" [ "kaja.liskova" "old.fxpig.com" ];
-
-      realName = "Karolina Liskova";
-      signature = {
-        showSignature = "append";
-        text = ''
-          Best wishes,
-          Kaja
-        '';
-      };
-      thunderbird.enable = true;
-    };
     GetStevenK = {
       enable = true;
       flavor = "gmail.com";
