@@ -5,13 +5,13 @@
     ./plasma.nix
   ];
 
-  programs.ghidra.enable=true;
+  programs.ghidra.enable = true;
   programs.ghidra.gdb = true;
 
   programs.obs-studio = {
-    enable=true;
-    enableVirtualCamera=true;
-    plugins=[
+    enable = true;
+    enableVirtualCamera = true;
+    plugins = [
       pkgs.obs-studio-plugins.obs-multi-rtmp
       pkgs.obs-studio-plugins.obs-teleport
     ];

@@ -95,7 +95,8 @@ let
       '';
     };
 
-in {
+in
+{
   options.services.homeConfigFiles = {
     enable = lib.mkEnableOption "declarative config files written into users' home directories on every boot";
 
@@ -122,10 +123,12 @@ in {
   };
 
   config = lib.mkIf cfg.enable {
-    assertions = lib.mapAttrsToList (key: f: {
-      assertion = (f.text != null) != (f.source != null);
-      message = "services.homeConfigFiles.files.\"${key}\": exactly one of `text` or `source` must be set.";
-    }) enabledFiles;
+    assertions = lib.mapAttrsToList
+      (key: f: {
+        assertion = (f.text != null) != (f.source != null);
+        message = "services.homeConfigFiles.files.\"${key}\": exactly one of `text` or `source` must be set.";
+      })
+      enabledFiles;
 
     systemd.services = lib.mapAttrs' serviceFor enabledFiles;
   };

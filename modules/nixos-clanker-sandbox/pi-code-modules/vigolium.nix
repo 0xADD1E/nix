@@ -278,7 +278,7 @@ buildGo127Module (finalAttrs: {
   doCheck = false;
 
   # Default PI_CODING_AGENT_DIR to $HOME/.vigolium/pi-agent. 
-  nativeBuildInputs = [ makeShellWrapper ]; 
+  nativeBuildInputs = [ makeShellWrapper ];
   postFixup = ''
     wrapProgram "$out/bin/vigolium" \
       --run '[ -n "$PI_CODING_AGENT_DIR" ] || export PI_CODING_AGENT_DIR="$HOME/.vigolium/pi/agent" && [ -n "$PIOLIUM_HOME" ] || export PIOLIUM_HOME="$HOME/.vigolium/pi"'

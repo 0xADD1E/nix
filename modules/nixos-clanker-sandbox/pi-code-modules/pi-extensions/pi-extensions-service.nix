@@ -5,7 +5,8 @@
 # auto-discovered there) and they can be hot-reloaded with /reload.
 let
   cfg = config.services.piExtensions;
-in {
+in
+{
   options.services.piExtensions = {
     enable = lib.mkEnableOption "pi extensions linked into the user's ~/.pi/agent/extensions";
 

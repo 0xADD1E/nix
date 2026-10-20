@@ -5,7 +5,7 @@ let
     vigolium = pkgs.callPackage ./pi-code-modules/vigolium.nix { };
     excel-mcp-server = pkgs.callPackage ./pi-code-modules/excel-mcp-server.nix { };
     piweb = unstablePkgs.callPackage ./pi-code-modules/pi-web.nix { };
-    pi-extensions = unstablePkgs.callPackage ./pi-code-modules/pi-extensions/pi-extensions.nix {};
+    pi-extensions = unstablePkgs.callPackage ./pi-code-modules/pi-extensions/pi-extensions.nix { };
   };
 in
 {
@@ -60,7 +60,7 @@ in
         #extraOptions = [ "--scan-on-receive"  ];
       };
       services.piExtensions = {
-        enable=true;
+        enable = true;
         package = clankerPackages.pi-extensions;
       };
 
@@ -88,6 +88,7 @@ in
         pkgs.bintools
         pkgs.python3
         pkgs.git
+        pkgs.git-lfs
         pkgs.jq
         pkgs.ripgrep
         pkgs.htop
@@ -98,13 +99,16 @@ in
         pkgs.findutils
       ];
 
-      programs.direnv.enable = true;
+      programs.direnv = {
+        enable = true;
+        nix-direnv.enable = true;
+      };
 
       services.homeConfigFiles = {
         enable = true;
         files.".codex/config.toml" = {
           user = "kaja";
-          group="users";
+          group = "users";
           text = ''
             model_provider = "aperture"
             model = "poolside/Laguna-S-2.1"
@@ -116,8 +120,8 @@ in
           '';
         };
         files.".claude.json" = {
-          user="kaja";
-          group="users";
+          user = "kaja";
+          group = "users";
           text = ''
             {
               "firstStartTime": "2026-08-28T11:01:39.581Z",
