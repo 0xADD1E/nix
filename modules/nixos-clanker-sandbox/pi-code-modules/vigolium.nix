@@ -9,13 +9,13 @@
 
 let
   pname = "vigolium";
-  version = "0.4.5";
+  version = "0.5.4";
 
   src = fetchFromGitHub {
     owner = "vigolium";
     repo = "vigolium";
     rev = "v${version}";
-    sha256 = "sha256-lpe1wfy8sTzaj75t+nCYFQnyWGkNSVkzcsvekP/9W9U=";
+    sha256 = "sha256-rGJvbuSgsksz08Lt2maG6ncRUwot8J2K1U/R2PuO2Sc=";
   };
 
   # Pre-generated package-lock.json (npm v3) for platform/vigolium-audit/.
@@ -45,13 +45,14 @@ let
   # (advisory gathering → candidate surfacing → attack-path debatability →
   # false-positive elimination → exploitability verdicts).
   #
-  # Upstream ships the `_bin/vigolium-audit` binary in the .gitignore; it is
-  # built via `bun run build` (build.ts) and staged into
-  # pkg/audit/bin/_bin/vigolium-audit, which pkg/audit/bin/embed.go picks up
-  # via `//go:embed all:_bin`. This derivation reproduces that build so the
-  # audit engine is embedded into the Go binary instead of the empty
-  # .gitkeep stub, making `vigolium audit` / `vigolium agent …` functional
-  # out of the box.
+  # Upstream ships the `_bin/vigolium-audit*` files in the .gitignore; the
+  # binary is built via `bun run build` (build.ts), packed by blobpack into
+  # pkg/audit/bin/_bin/vigolium-audit.{zst,pin}, which
+  # pkg/audit/bin/embed.go picks up via `//go:embed all:_bin`. This
+  # derivation reproduces that build so the audit engine is embedded into
+  # the Go binary instead of an empty _bin, making `vigolium audit` /
+  # `vigolium agent …` functional out of the box (packing happens in the Go
+  # build's preBuild below).
   #
   # Dependency handling: `bun install` cannot reach the npm registry from
   # the Nix sandbox (bun's HTTP client is blocked), but `npm` works fine.
@@ -70,7 +71,7 @@ let
 
     # Hash of the npmDeps (pre-fetched node_modules) cache.  Determined by
     # building once with lib.fakeSha256 and copying the reported hash.
-    npmDepsHash = "sha256-IMRggDZRZPD16XPMScDMVF8PKteCQH7M4+TBIMZsPho=";
+    npmDepsHash = "sha256-wPm70Jud8QUpRT0ymc7uEEiYhmd5m76vaG4qbdLEPS0=";
 
     # buildNpmPackage nativelyBuildInputs npm+nodejs; add bun for the
     # actual compilation step.
@@ -146,10 +147,10 @@ let
   # The JavaScript intelligence engine (deobfuscate/beautify/AST-parse JS
   # bundles to extract hidden endpoints) lives in platform/jstangle/ — a
   # TypeScript/Bun project. The Go binary embeds the per-platform helper via
-  # `//go:embed jstangle/jstangle-<os>-<arch>` in
+  # `//go:embed jstangle/jstangle-<os>-<arch>.{zst,pin}` in
   # internal/resources/deparos/; upstream builds it with `make
   # build-jstangle-current` (bun run scripts/build-binaries.ts --host) and
-  # stages it into internal/resources/deparos/jstangle/. Without a real
+  # packs it (blobpack) into internal/resources/deparos/jstangle/. Without a real
   # helper (i.e. when building with `-tags jstangle_stub`) the embedded
   # binary is empty and `vigolium doctor` reports "unsupported platform for
   # jstangle".
@@ -167,7 +168,7 @@ let
 
     # Hash of the npmDeps (pre-fetched node_modules) cache.  Determined by
     # building once with lib.fakeSha256 and copying the reported hash.
-    npmDepsHash = "sha256-DDZfd6n2+PJrdDrxFK18cqFY73D2q+UrHqMCPmBfMu8=";
+    npmDepsHash = "sha256-LOgahbR/PzBCCDzD7kSsIT/8XO3INeSNg54Dui2+IWU=";
 
     nativeBuildInputs = [ bun ];
 
@@ -229,9 +230,15 @@ let
 in
 buildGo127Module (finalAttrs: {
   pname = "vigolium";
-  version = "0.4.5";
+  version = "0.5.4";
 
   src = src;
+
+  # Only the vigolium CLI (what upstream's goreleaser ships). Without this
+  # buildGoModule installs every main package in the tree, which since v0.5
+  # includes build tools like blobpack and a ~200 MB swaggergen next to the
+  # dev-only covmerge/secretgen.
+  subPackages = [ "cmd/vigolium" ];
 
   # Local patch: adds a cookie_jar (string) parameter to the web_fetch agent
   # tool (pkg/olium/tool/web.go). Naming a jar attaches an in-memory
@@ -246,27 +253,41 @@ buildGo127Module (finalAttrs: {
 
   # The audit harness and jstangle host helper are built separately above and
   # staged into their go:embed paths before the Go build proceeds.
+  #
+  # Since v0.5 upstream embeds both helpers zstd-compressed: go:embed expects
+  # <base>.zst plus a <base>.pin JSON pin (sha256/size/platform of the
+  # UNCOMPRESSED executable), both written by the in-tree packer
+  # internal/tools/blobpack — the same tool upstream's `make
+  # build-jstangle-current` / build/scripts/stage-audit-blob.sh run. The raw
+  # executables are never staged: `go:embed all:_bin` would embed the raw
+  # audit binary too, and the runtime only reads the .zst/.pin pair.
+  # blobpack's -platform check refuses a helper built for another os/arch.
+  # It runs here (after configurePhase has linked vendor/), never in the
+  # goModules derivation — see overrideModAttrs below.
   preBuild = ''
-    mkdir -p pkg/audit/bin/_bin
-    cp ${vigoliumAudit}/vigolium-audit pkg/audit/bin/_bin/vigolium-audit
+    platform="$(go env GOOS)/$(go env GOARCH)"
+    go build -o "$TMPDIR/blobpack" ./internal/tools/blobpack
 
-    # Stage the jstangle host helper at the platform-specific go:embed path
-    # (internal/resources/deparos/jstangle/jstangle-<os>-<arch>), mirroring
-    # upstream's `make build-jstangle-current`. The directory does not exist
-    # in the git tree (gitignored build artifact), so go:embed requires it.
-    os=$(uname -s | tr '[:upper:]' '[:lower:]')
-    arch=$(uname -m)
-    case "$arch" in
-      x86_64|amd64)  arch=amd64 ;;
-      aarch64|arm64) arch=arm64 ;;
-      *) echo "unsupported arch: $arch"; exit 1 ;;
-    esac
+    # vigolium-audit -> pkg/audit/bin/_bin/vigolium-audit.{zst,pin}
+    mkdir -p pkg/audit/bin/_bin
+    "$TMPDIR/blobpack" -in ${vigoliumAudit}/vigolium-audit \
+      -out pkg/audit/bin/_bin/vigolium-audit -platform "$platform"
+
+    # jstangle -> internal/resources/deparos/jstangle/jstangle-<os>-<arch>.{zst,pin}
+    # (the platform-specific go:embed path; gitignored upstream, so it does
+    # not exist in the source tree).
     mkdir -p internal/resources/deparos/jstangle
-    cp ${jstangle}/jstangle internal/resources/deparos/jstangle/jstangle-$os-$arch
-    chmod +x internal/resources/deparos/jstangle/jstangle-$os-$arch
+    "$TMPDIR/blobpack" -in ${jstangle}/jstangle \
+      -out "internal/resources/deparos/jstangle/jstangle-$(go env GOOS)-$(go env GOARCH)" \
+      -platform "$platform"
   '';
 
-  vendorHash = "sha256-TPzE71Jhets1AFsrw5TDVJZTAVDpVyqd52NB6K3yo7M=";
+  # buildGoModule's goModules (vendor) derivation inherits preBuild. The
+  # staging above needs vendor/ (go build -mod=vendor) and the helper builds,
+  # neither of which the vendoring step has or needs, so drop it there.
+  overrideModAttrs = _: _: { preBuild = ""; };
+
+  vendorHash = "sha256-qKeOhYv8q4hYs7d7ikVkVbe/QdKPLYeHZ3uqRGJs+7s=";
 
   ldflags = [
     "-s"

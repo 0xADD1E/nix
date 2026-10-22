@@ -1,6 +1,8 @@
 { inputs, config, pkgs, unstablePkgs, ... }:
 let
   clankerPackages = {
+    # To sync over new clanker-generated changes
+    # rsync --exclude flake.lock --exclude flake.nix --exclude update.sh --exclude .gitignore -r ~/Documents/Sandbox/Documents/pi-code-modules/ ./modules/nixos-clanker-sandbox/pi-code-modules/
     qmd = pkgs.callPackage ./pi-code-modules/qmd.nix { };
     vigolium = pkgs.callPackage ./pi-code-modules/vigolium.nix { };
     excel-mcp-server = pkgs.callPackage ./pi-code-modules/excel-mcp-server.nix { };
