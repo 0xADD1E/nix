@@ -7,6 +7,8 @@
       extraOptions = let loadTargetFract = 0.25; in [ "--loadavg-target" "${lib.strings.floatToString (loadTargetFract*16)}" ];
     };
   };
+
+  hardware.graphics.extraPackages = [ pkgs.amf ];
   environment.systemPackages = [
     (pkgs.writeShellScriptBin "fix-touchpad-suspend" ''
       if [ "$USER" != "root" ]; then
@@ -16,5 +18,12 @@
       ${pkgs.kmod}/bin/rmmod i2c_hid_acpi
       ${pkgs.kmod}/bin/modprobe i2c_hid_acpi
     '')
+
+    (pkgs.ffmpeg-full.override {
+      ffmpegVariant = "full";
+      withUnfree = true;
+      withRtmp = true;
+      withAmf = true;
+    })
   ];
 }

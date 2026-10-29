@@ -20,5 +20,4 @@
 
   programs.aria2.enable = true;
   programs.tmux.enable = true;
-  programs.tmate.enable = true;
 }
