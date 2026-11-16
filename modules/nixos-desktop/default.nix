@@ -134,4 +134,9 @@
     packages = import "${myModulesRoot}/fonts.nix" { inherit pkgs; };
   };
 
+  services.pcscd = {
+    enable = true;
+    plugins = [ pkgs.ccid pkgs.pcsc-cyberjack pkgs.pcsc-safenet ];
+  };
+
 }
