@@ -15,7 +15,7 @@
   programs.nh.flake = lib.mkDefault "/etc/nixos";
 
   # Time and locale and stuff
-  time.timeZone = "Europe/London";
+  time.timeZone = lib.mkDefault "Europe/London";
   i18n.defaultLocale = "en_IE.UTF-8";
   i18n.extraLocales = [ "en_GB.UTF-8/UTF-8" ];
   i18n.extraLocaleSettings = {
