@@ -11,6 +11,8 @@
     ./vm-test.nix
   ];
 
+  boot.kernelPackages = lib.mkDefault pkgs.linuxPackages_latest;
+
   nix.package = pkgs.lixPackageSets.stable.lix;
   programs.nh.flake = lib.mkDefault "/etc/nixos";
 
