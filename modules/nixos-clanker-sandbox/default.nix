@@ -1,11 +1,12 @@
 { inputs, config, pkgs, unstablePkgs, ... }:
 let
-  clankerPackages = {
+  clankerPackages = rec {
     # To sync over new clanker-generated changes
     # rsync --exclude flake.lock --exclude flake.nix --exclude update.sh --exclude .gitignore -r ~/Documents/Sandbox/Documents/pi-code-modules/ ./modules/nixos-clanker-sandbox/pi-code-modules/
     qmd = pkgs.callPackage ./pi-code-modules/qmd.nix { };
     excel-mcp-server = pkgs.callPackage ./pi-code-modules/excel-mcp-server.nix { };
-    piweb = unstablePkgs.callPackage ./pi-code-modules/pi-web.nix { };
+    pi-web = unstablePkgs.callPackage ./pi-code-modules/pi-web.nix { };
+    piweb-extensions = unstablePkgs.callPackage ./pi-code-modules/pi-web-plugins/default.nix {inherit pi-web;};
     pi-extensions = unstablePkgs.callPackage ./pi-code-modules/pi-extensions/pi-extensions.nix { };
   };
 in
@@ -48,7 +49,8 @@ in
       services.piweb = {
         enable = true;
         port = 8504;
-        package = clankerPackages.piweb;
+        package = clankerPackages.pi-web;
+        plugins = with clankerPackages.piweb-extensions; [ pi-web-subagents session-settings ];
       };
       services.piExtensions = {
         enable = true;
@@ -60,7 +62,7 @@ in
       };
       environment.systemPackages = [
         unstablePkgs.pi-coding-agent
-        clankerPackages.piweb
+        clankerPackages.pi-web
         clankerPackages.qmd
         clankerPackages.excel-mcp-server
         # For login
