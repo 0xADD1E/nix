@@ -11,14 +11,14 @@
 ,
 }:
 let
-  version = "1.202610.8";
+  version = "1.202611.7";
 
   # Fetch the full source from GitHub (includes package-lock.json + src/).
   src = fetchFromGitHub {
     owner = "jmfederico";
     repo = "pi-web";
     rev = "v${version}";
-    sha256 = "sha256-UuULxPfMl6zq5paeJB2lJ2loXe4bldfygXS+nF4izZY=";
+    sha256 = "sha256-32Qht6IEDMOmLrFBG7uD11Ilv0EoX1MWAYNUKpVpBXA=";
   };
 
   # Some packages in the upstream lockfile are missing integrity
@@ -33,7 +33,7 @@ let
 
   # npm dependency hash — recompute when package-lock.json changes:
   #   nix run .#update-npm-deps-hash
-  npmDepsHash = "sha256-LISPv0qeHS6aRvBvlUBpBOvAOf5zyWpw0hVRG4+WVBs=";
+  npmDepsHash = "sha256-zn86IwUDSZmM4sQMp3GOCmrqlYbYmQuXW8xXpI13qDg=";
 in
 buildNpmPackage {
   pname = "pi-web";
@@ -52,6 +52,12 @@ buildNpmPackage {
   # npm needs to write cache metadata during install; the default cache
   # location is the read-only npm-deps store path.
   makeCacheWritable = true;
+
+  # Local patches (rebased onto new releases by ./update.sh):
+  #   pi-web-session-extension-filter.patch — per-session Pi extension
+  #     disabling, used by the session-settings PI WEB plugin
+  #     (./pi-web-plugins/session-settings).
+  patches = [ ./pi-web-session-extension-filter.patch ];
 
   # Add missing integrity hashes to the lockfile (inherited by fetchNpmDeps).
   inherit lockfileIntegrityPatch;

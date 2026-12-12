@@ -8,11 +8,6 @@
 # whose top-level entries are the extension directories:
 #
 #   $out/pi-advisor-flow/    pi package (package.json `pi.extensions` manifest)
-#   $out/session-headers/    directory-with-index.ts extension
-#
-#
-# session-headers has no runtime dependencies (its pi import is type-only
-# and erased by jiti).
 #
 # pi-advisor-flow ships no node_modules: pi's extension loader aliases the
 # bare specifiers `@earendil-works/*` and `typebox` to the *running* agent's
@@ -30,7 +25,7 @@ let
 in
 stdenvNoCC.mkDerivation {
   pname = "pi-extensions";
-  version = "2026-09-02";
+  version = "2026-12-11";
 
   # cleanSource drops .git and editor junk; as a git flake, the source only
   # ever contains tracked files anyway (so gitignored node_modules/ and
@@ -79,13 +74,11 @@ stdenvNoCC.mkDerivation {
 
     cp -r pi-advisor-flow $out/pi-advisor-flow
 
-    cp -r session-headers $out/session-headers
-
     runHook postInstall
   '';
 
   meta = with lib; {
-    description = "Pi extensions (pi-advisor-flow fork, session-headers) linked into ~/.pi/agent/extensions";
+    description = "Pi extensions (pi-advisor-flow fork) linked into ~/.pi/agent/extensions";
     license = licenses.mit;
     platforms = platforms.linux;
   };

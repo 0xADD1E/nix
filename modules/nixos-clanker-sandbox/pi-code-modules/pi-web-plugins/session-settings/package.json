@@ -1,0 +1,19 @@
+{
+  "name": "pi-web-session-settings",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PI WEB pane for per-session settings: disable Pi extensions for one session.",
+  "license": "MIT",
+  "piWeb": {
+    "plugins": [
+      {
+        "id": "session-settings",
+        "browserRoot": "dist/browser",
+        "module": "dist/browser/index.js",
+        "serverModule": "dist/server.js",
+        "machineSpecific": true
+      }
+    ]
+  }
+}

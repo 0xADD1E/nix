@@ -3,10 +3,14 @@
 # ~/.pi/agent/extensions/ via symlinks, so pi auto-discovers them
 # (both `extensions/<name>/index.ts` and package-with-manifest layouts are
 # auto-discovered there) and they can be hot-reloaded with /reload.
+#
+# Links this service created earlier (symlinks into a `*-pi-extensions-*`
+# store path) whose extension is no longer in the package are removed, so
+# dropping an extension here also drops it from pi. Anything else in the
+# directory (hand-made links, plain directories) is left alone.
 let
   cfg = config.services.piExtensions;
-in
-{
+in {
   options.services.piExtensions = {
     enable = lib.mkEnableOption "pi extensions linked into the user's ~/.pi/agent/extensions";
 
@@ -50,6 +54,17 @@ in
         for ext in "$src"/*; do
           name="$(${pkgs.coreutils}/bin/basename "$ext")"
           ${pkgs.coreutils}/bin/ln -sfn "$ext" "$target/$name"
+        done
+        for link in "$target"/*; do
+          [ -L "$link" ] || continue
+          name="$(${pkgs.coreutils}/bin/basename "$link")"
+          [ -e "$src/$name" ] && continue
+          case "$(${pkgs.coreutils}/bin/readlink "$link")" in
+            /nix/store/*-pi-extensions-*/*)
+              echo "removing stale extension link $link"
+              ${pkgs.coreutils}/bin/rm -f "$link"
+              ;;
+          esac
         done
       '';
     };

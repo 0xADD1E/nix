@@ -12,8 +12,4 @@
     homeModuleFlags = [ "linux" "desktop" "work" ];
     enabledUsers = [ "kaja" ];
   };
-
-  environment.systemPackages = [
-    unstablePkgs.llama-cpp-rocm
-  ];
 }

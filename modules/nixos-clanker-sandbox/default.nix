@@ -4,7 +4,6 @@ let
     # To sync over new clanker-generated changes
     # rsync --exclude flake.lock --exclude flake.nix --exclude update.sh --exclude .gitignore -r ~/Documents/Sandbox/Documents/pi-code-modules/ ./modules/nixos-clanker-sandbox/pi-code-modules/
     qmd = pkgs.callPackage ./pi-code-modules/qmd.nix { };
-    vigolium = pkgs.callPackage ./pi-code-modules/vigolium.nix { };
     excel-mcp-server = pkgs.callPackage ./pi-code-modules/excel-mcp-server.nix { };
     piweb = unstablePkgs.callPackage ./pi-code-modules/pi-web.nix { };
     pi-extensions = unstablePkgs.callPackage ./pi-code-modules/pi-extensions/pi-extensions.nix { };
@@ -20,8 +19,6 @@ in
       "/home/kaja/.local" = { hostPath = "/home/kaja/Documents/Sandbox/.local"; isReadOnly = false; };
       "/home/kaja/.claude" = { hostPath = "/home/kaja/Documents/Sandbox/.claude"; isReadOnly = false; };
       "/home/kaja/.pi" = { hostPath = "/home/kaja/Documents/Sandbox/.pi"; isReadOnly = false; };
-      "/home/kaja/.vigolium" = { hostPath = "/home/kaja/Documents/Sandbox/.vigolium"; isReadOnly = false; };
-      "/home/kaja/nuclei-templates" = { hostPath = "/home/kaja/Documents/Sandbox/.nuclei-templates"; isReadOnly = false; };
       "/home/kaja/.cache" = { hostPath = "/home/kaja/Documents/Sandbox/.cache"; isReadOnly = false; };
     };
     config = { pkgs, lib, ... }: {
@@ -45,7 +42,6 @@ in
       # Clanker Tools
       imports = [
         (import ./pi-code-modules/pi-web-service.nix)
-        (import ./pi-code-modules/vigolium-service.nix)
         (import ./pi-code-modules/home-config-files.nix)
         (import ./pi-code-modules/pi-extensions/pi-extensions-service.nix)
       ];
@@ -53,13 +49,6 @@ in
         enable = true;
         port = 8504;
         package = clankerPackages.piweb;
-      };
-      services.vigolium = {
-        enable = true;
-        port = 9002;
-        package = clankerPackages.vigolium;
-        #host = "0.0.0.0";
-        #extraOptions = [ "--scan-on-receive"  ];
       };
       services.piExtensions = {
         enable = true;
@@ -73,7 +62,6 @@ in
         unstablePkgs.pi-coding-agent
         clankerPackages.piweb
         clankerPackages.qmd
-        clankerPackages.vigolium
         clankerPackages.excel-mcp-server
         # For login
         pkgs.claude-code

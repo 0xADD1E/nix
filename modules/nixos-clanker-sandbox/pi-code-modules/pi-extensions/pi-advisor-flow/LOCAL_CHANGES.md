@@ -62,7 +62,7 @@ ask_advisor → No API provider registered for api: claude-subscription-native
 ```
 
 `pi.registerProvider(id, { api, streamSimple })` — used by e.g.
-[`minimalcc-pi`](../minimalcc-pi/), which registers `claude-subscription` on the
+`minimalcc-pi` (vendored here until 2026-12-11), which registers `claude-subscription` on the
 custom API id `claude-subscription-native` — is composed into the agent's
 `ModelRuntime` only (`provider-composer.js`, `streamWith()`). The custom API id
 is never added to pi-ai's *global* API-provider registry. `collectTextStream`
@@ -98,13 +98,17 @@ into a confusing API-key error.
 
 Calling `provider.stream()` directly still bypasses the agent session's
 `before_provider_request` / `before_provider_headers` hooks, so extensions that
-stamp outgoing requests (e.g. [`session-headers/`](../session-headers/)) do not
+stamp outgoing requests (e.g. the former `session-headers` extension) do not
 see Advisor traffic. Fixing that needs pi to expose a streaming equivalent of
 `ModelRegistry.complete()` — the registry facade currently exposes only the
 non-streaming `complete()`, which the Advisor cannot use because it renders
 live deltas.
 
 ### Validation
+
+(Recorded 2026-09-02, when `minimalcc-pi` was still vendored next to this
+directory; it has since been removed, so the command below no longer runs
+as-is.)
 
 End-to-end, against the real `claude-subscription` provider registered by
 `minimalcc-pi` (Advisor model `claude-subscription/claude-fable-5`), with only

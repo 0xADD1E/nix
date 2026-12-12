@@ -1,0 +1,354 @@
+Local patch: per-session Pi extension disabling for the session-settings
+PI WEB plugin (pi-web-plugins/session-settings).
+
+The runtime factory passes an `extensionsOverride` to the Pi SDK resource
+loader that drops the extensions listed in the session's private state
+namespace "pi-code-modules.session-settings", on every load and /reload.
+The daemon also publishes a small versioned hook on globalThis
+(Symbol.for("pi-code-modules.session-extension-filter.v1")) so the
+in-process server plugin can list a session's offered extensions and reload
+it in place; the public plugin API has neither operation.
+
+diff --git a/src/server/sessions/piSessionService.ts b/src/server/sessions/piSessionService.ts
+index d466a83..87a74b9 100644
+--- a/src/server/sessions/piSessionService.ts
++++ b/src/server/sessions/piSessionService.ts
+@@ -66,6 +66,7 @@ import type { PiWebHostPiSessionConnection } from "../../server-plugin-api.js";
+ import { PiSessionEventConnections } from "./piSessionEventConnections.js";
+ import { requireInitialSessionName } from "./sessionNameGenerator.js";
+ import { createExtensionSessionDispatch } from "./extensionSessionDispatch.js";
++import { filterSessionExtensions, installSessionExtensionFilterHook } from "./sessionExtensionFilter.js";
+ import { computeEditPreview, type EditPreviewResult } from "./editPreview.js";
+ import { attachmentsToInlineImages, saveAttachmentsToWorkspace } from "./attachmentService.js";
+ import { loadEffectiveProjectAttachmentsConfig } from "../workspaces/projectPiWebConfig.js";
+@@ -1084,6 +1085,9 @@ function createDefaultRuntimeFactory(
+       settingsManager,
+       resourceLoaderOptions: {
+         ...resourceLoaderOptions, eventBus,
++        // Local patch: per-session extension disabling (see sessionExtensionFilter.ts).
++        // Reads the entries on every (re)load, so a reload applies a changed setting.
++        extensionsOverride: (base) => filterSessionExtensions(base, sessionManager.getSessionId(), sessionManager.getEntries()),
+         extensionFactories: [
+           ...builtinFactories, sessionDispatch, ...(subsessions === undefined ? [] : [createSubsessionCompletionDelivery(subsessions)]),
+         ],
+@@ -1425,6 +1429,7 @@ export class PiSessionService implements SessionRouteService {
+       return createRuntime(options);
+     };
+     this.createAgentRuntime = deps.createAgentRuntime ?? defaultCreateAgentRuntime;
++    installSessionExtensionFilterHook((sessionId) => this.reloadForExtensionSettings(sessionId));
+     this.workspaceActivity = deps.workspaceActivity;
+     this.heartbeat = setInterval(() => { this.publishHeartbeats(); }, deps.heartbeatIntervalMs ?? 2000);
+     this.commandService = new SessionCommandService(
+@@ -3805,6 +3810,15 @@ export class PiSessionService implements SessionRouteService {
+     this.activities.delete(sessionId);
+   }
+ 
++  /** Local patch: in-place reload for the session-settings plugin; idle sessions only. */
++  private async reloadForExtensionSettings(sessionId: string): Promise<"reloaded" | "not-running"> {
++    const session = this.active.get(sessionId)?.runtime.session;
++    if (session === undefined) return "not-running";
++    this.assertCurrentExtensionSession(session);
++    await this.reloadSessionRuntime(session);
++    return "reloaded";
++  }
++
+   private async reloadSessionRuntime(session: PiAgentSession): Promise<void> {
+     if (this.hasActiveWork(session)) throw new Error("Stop current session activity before reloading");
+     await this.runTreeExclusiveOperation(
+diff --git a/src/server/sessions/sessionExtensionFilter.test.ts b/src/server/sessions/sessionExtensionFilter.test.ts
+new file mode 100644
+index 0000000..aa31c4a
+--- /dev/null
++++ b/src/server/sessions/sessionExtensionFilter.test.ts
+@@ -0,0 +1,90 @@
++import { describe, expect, it } from "vitest";
++import type { Extension, LoadExtensionsResult } from "../../piSdk.js";
++import { SESSION_STATE_CUSTOM_TYPE, SESSION_STATE_RESET_CUSTOM_TYPE } from "../../shared/sessionState.js";
++import {
++  SESSION_EXTENSION_FILTER_HOOK, SESSION_EXTENSION_FILTER_NAMESPACE, filterSessionExtensions,
++  installSessionExtensionFilterHook, sessionExtensionId, type SessionExtensionFilterHookV1,
++} from "./sessionExtensionFilter.js";
++
++function extension(path: string, tools: string[] = []): Extension {
++  // oxlint-disable-next-line typescript/consistent-type-assertions -- Minimal fixture of the fields the filter reads.
++  return {
++    path, resolvedPath: path, handlers: new Map(), tools: new Map(tools.map((name) => [name, {}])),
++    messageRenderers: new Map(), commands: new Map(), flags: new Map(), shortcuts: new Map(),
++  } as unknown as Extension;
++}
++
++function base(extensions: Extension[], errors: LoadExtensionsResult["errors"] = []): LoadExtensionsResult {
++  // oxlint-disable-next-line typescript/consistent-type-assertions -- Minimal runtime fixture.
++  const runtime = {
++    pendingProviderRegistrations: extensions.map((ext) => ({ name: ext.path, config: {}, extensionPath: ext.path })),
++    pendingNativeProviderRegistrations: [],
++    pendingVirtualModelRegistrations: [],
++  } as unknown as LoadExtensionsResult["runtime"];
++  return { extensions, errors, warnings: [], runtime };
++}
++
++function isHook(value: unknown): value is SessionExtensionFilterHookV1 {
++  return typeof value === "object" && value !== null && Reflect.get(value, "version") === 1;
++}
++
++function state(value: unknown, id = "e1") {
++  return { type: "custom", id, customType: SESSION_STATE_CUSTOM_TYPE, data: { version: 1, namespace: SESSION_EXTENSION_FILTER_NAMESPACE, value, inherit: true } };
++}
++
++describe("sessionExtensionId", () => {
++  it("strips nix store hashes and versions", () => {
++    expect(sessionExtensionId("/nix/store/0123456789abcdfghijklmnpqrsvwxyz-pi-web-1.202611.7/lib/x/index.js"))
++      .toBe("nix-store:pi-web/lib/x/index.js");
++    expect(sessionExtensionId("/nix/store/0123456789abcdfghijklmnpqrsvwxyz-pi-extensions-2026-09-02/a/index.ts"))
++      .toBe("nix-store:pi-extensions/a/index.ts");
++    const one = sessionExtensionId("/nix/store/0123456789abcdfghijklmnpqrsvwxyz-pi-extensions-2026-12-11/one/index.ts");
++    const two = sessionExtensionId("/nix/store/0123456789abcdfghijklmnpqrsvwxyz-pi-extensions-2026-12-11/two/index.ts");
++    expect(one).not.toBe(two);
++    expect(sessionExtensionId("/nix/store/zyxwvsrqpnmlkjihgfdcba9876543210-pi-extensions-2027-01-01/one/index.ts")).toBe(one);
++    expect(sessionExtensionId("/home/u/.pi/agent/extensions/a/index.ts")).toBe("/home/u/.pi/agent/extensions/a/index.ts");
++    expect(sessionExtensionId("builtin:mcp")).toBe("builtin:mcp");
++  });
++});
++
++describe("filterSessionExtensions", () => {
++  const a = "/home/u/.pi/agent/extensions/a/index.ts";
++  const b = "builtin:mcp";
++  const inline = "<inline:pi-web>";
++
++  it("keeps everything without a setting and records the offered set", () => {
++    const input = base([extension(a, ["t1"]), extension(b)]);
++    const result = filterSessionExtensions(input, "s-none", []);
++    expect(result).toBe(input);
++  });
++
++  it("drops disabled extensions, their provider registrations and errors, but never inline ones", () => {
++    const failed = "/home/u/.pi/agent/extensions/broken/index.ts";
++    const input = base([extension(a, ["t1"]), extension(b), extension(inline)], [{ path: failed, error: "boom" }]);
++    const entries = [state({ version: 1, disabledExtensions: [a, inline, failed, "gone"] })];
++    const result = filterSessionExtensions(input, "s-1", entries);
++    expect(result.extensions.map((ext) => ext.path)).toEqual([b, inline]);
++    expect(result.errors).toEqual([]);
++    expect(result.runtime.pendingProviderRegistrations.map((r) => r.extensionPath)).toEqual([b, inline]);
++
++    installSessionExtensionFilterHook(() => Promise.resolve("not-running"));
++    const hook: unknown = Reflect.get(globalThis, SESSION_EXTENSION_FILTER_HOOK);
++    if (!isHook(hook)) throw new Error("hook not installed");
++    const snapshot = hook.list("s-1");
++    expect(snapshot?.extensions.map((ext) => [ext.id, ext.disabled, ext.locked])).toEqual([
++      [a, true, false], [b, false, false], [inline, false, true], [failed, true, false],
++    ]);
++    expect(snapshot?.extensions[0]?.tools).toEqual(["t1"]);
++    expect(snapshot?.extensions[3]?.error).toBe("boom");
++    expect(snapshot?.unmatched).toEqual(["gone"]);
++  });
++
++  it("honours the fork reset marker and ignores malformed settings with a warning", () => {
++    const input = base([extension(a)]);
++    const reset = { type: "custom", id: "r", customType: SESSION_STATE_RESET_CUSTOM_TYPE, data: { version: 1 } };
++    expect(filterSessionExtensions(input, "s-2", [state({ disabledExtensions: [a] }), reset]).extensions).toHaveLength(1);
++    const malformed = filterSessionExtensions(base([extension(a)]), "s-3", [state({ disabledExtensions: "nope" })]);
++    expect(malformed.extensions).toHaveLength(1);
++    expect(malformed.warnings?.[0]?.warning).toMatch(/ignored/u);
++  });
++});
+diff --git a/src/server/sessions/sessionExtensionFilter.ts b/src/server/sessions/sessionExtensionFilter.ts
+new file mode 100644
+index 0000000..43e740f
+--- /dev/null
++++ b/src/server/sessions/sessionExtensionFilter.ts
+@@ -0,0 +1,195 @@
++// Local patch (pi-code-modules): per-session Pi extension disabling.
++//
++// A session's private state namespace SESSION_EXTENSION_FILTER_NAMESPACE holds
++// `{ version: 1, disabledExtensions: string[] }`. The runtime factory passes
++// `filterSessionExtensions` to the SDK resource loader as `extensionsOverride`,
++// so every (re)load of that session drops the listed extensions: their tools,
++// commands, hooks, renderers and pending provider registrations. Their factory
++// code has already run by then; the SDK offers no earlier per-load hook.
++//
++// The state is written by the `session-settings` PI WEB plugin through the
++// public session-state capability. Because server plugins run in-process, the
++// plugin reaches the two operations the public API lacks (listing a session's
++// offered extensions and reloading its runtime in place) through a versioned
++// hook object on globalThis under SESSION_EXTENSION_FILTER_HOOK.
++import type { Extension, LoadExtensionsResult } from "../../piSdk.js";
++import { readSessionState } from "../../shared/sessionState.js";
++
++export const SESSION_EXTENSION_FILTER_NAMESPACE = "pi-code-modules.session-settings";
++export const SESSION_EXTENSION_FILTER_HOOK = Symbol.for("pi-code-modules.session-extension-filter.v1");
++
++const MAX_RECORDED_SESSIONS = 512;
++
++export type SessionExtensionKind = "file" | "builtin" | "inline";
++
++export interface SessionExtensionSummary {
++  /** Stable identity stored in the session state. */
++  readonly id: string;
++  readonly path: string;
++  readonly resolvedPath: string;
++  readonly kind: SessionExtensionKind;
++  /** PI WEB's own inline extensions cannot be disabled. */
++  readonly locked: boolean;
++  readonly disabled: boolean;
++  readonly tools: readonly string[];
++  readonly commands: readonly string[];
++  /** Load error, for an extension that failed to load. */
++  readonly error?: string;
++}
++
++export interface SessionExtensionSnapshot {
++  readonly sessionId: string;
++  readonly loadedAt: string;
++  readonly extensions: readonly SessionExtensionSummary[];
++  /** Disabled ids that matched no offered extension in this load. */
++  readonly unmatched: readonly string[];
++  /** Problems reading the session's setting; the load then disabled nothing. */
++  readonly problems: readonly string[];
++}
++
++export type SessionReloadOutcome = "reloaded" | "not-running";
++
++export interface SessionExtensionFilterHookV1 {
++  readonly version: 1;
++  readonly namespace: string;
++  /** Extensions offered to the session's latest load in this daemon (before filtering). */
++  list(sessionId: string): SessionExtensionSnapshot | undefined;
++  /** Reload a running session in place. A session that is not running picks up its settings when next opened. */
++  reload(sessionId: string): Promise<SessionReloadOutcome>;
++}
++
++const snapshots = new Map<string, SessionExtensionSnapshot>();
++
++/**
++ * Stable identity for an extension path. Nix store paths change with every
++ * rebuild, so `/nix/store/<hash>-<name>-<version>/rest` becomes
++ * `nix-store:<name>/rest`.
++ */
++export function sessionExtensionId(path: string): string {
++  const store = /^\/nix\/store\/[0-9a-z]{32}-([^/]+)(\/.*)?$/u.exec(path);
++  if (store === null) return path;
++  const name = store[1] ?? "";
++  const pname = /^(.*?)-\d.*$/u.exec(name)?.[1] ?? name;
++  return `nix-store:${pname}${store[2] ?? ""}`;
++}
++
++function extensionKind(path: string): SessionExtensionKind {
++  if (path.startsWith("builtin:")) return "builtin";
++  if (path.startsWith("<")) return "inline";
++  return "file";
++}
++
++/** Read the disabled ids; malformed settings disable nothing and are reported. */
++export function readDisabledExtensionIds(entries: readonly unknown[]): { ids: Set<string>; problems: string[] } {
++  try {
++    const { value } = readSessionState(entries, SESSION_EXTENSION_FILTER_NAMESPACE);
++    if (value === undefined) return { ids: new Set(), problems: [] };
++    if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("setting is not an object");
++    const list: unknown = Reflect.get(value, "disabledExtensions");
++    if (!Array.isArray(list) || !list.every((id): id is string => typeof id === "string")) {
++      throw new Error("disabledExtensions is not a list of strings");
++    }
++    return { ids: new Set(list), problems: [] };
++  } catch (error) {
++    return { ids: new Set(), problems: [`Session extension settings ignored: ${error instanceof Error ? error.message : String(error)}`] };
++  }
++}
++
++function summarize(extension: Extension, disabled: boolean): SessionExtensionSummary {
++  const kind = extensionKind(extension.path);
++  return {
++    id: sessionExtensionId(extension.path),
++    path: extension.path,
++    resolvedPath: extension.resolvedPath,
++    kind,
++    locked: kind === "inline",
++    disabled,
++    tools: [...extension.tools.keys()].sort(),
++    commands: [...extension.commands.keys()].sort(),
++  };
++}
++
++function record(snapshot: SessionExtensionSnapshot): void {
++  snapshots.delete(snapshot.sessionId);
++  snapshots.set(snapshot.sessionId, snapshot);
++  while (snapshots.size > MAX_RECORDED_SESSIONS) {
++    const oldest = snapshots.keys().next().value;
++    if (oldest === undefined) break;
++    snapshots.delete(oldest);
++  }
++}
++
++/** `extensionsOverride` body: drop the session's disabled extensions and record what was offered. */
++export function filterSessionExtensions(
++  base: LoadExtensionsResult,
++  sessionId: string,
++  entries: readonly unknown[],
++): LoadExtensionsResult {
++  const { ids, problems } = readDisabledExtensionIds(entries);
++  const kept: Extension[] = [];
++  const summaries: SessionExtensionSummary[] = [];
++  const droppedPaths = new Set<string>();
++  const matched = new Set<string>();
++  for (const extension of base.extensions) {
++    const id = sessionExtensionId(extension.path);
++    const disable = ids.has(id) && extensionKind(extension.path) !== "inline";
++    if (ids.has(id)) matched.add(id);
++    summaries.push(summarize(extension, disable));
++    if (disable) droppedPaths.add(extension.path);
++    else kept.push(extension);
++  }
++  // Failed loads are offered too, so a broken extension's error can be silenced.
++  for (const failure of base.errors) {
++    const id = sessionExtensionId(failure.path);
++    if (summaries.some((summary) => summary.path === failure.path)) continue;
++    const kind = extensionKind(failure.path);
++    const disable = ids.has(id) && kind !== "inline";
++    if (ids.has(id)) matched.add(id);
++    if (disable) droppedPaths.add(failure.path);
++    summaries.push({
++      id, path: failure.path, resolvedPath: failure.path, kind, locked: kind === "inline",
++      disabled: disable, tools: [], commands: [], error: failure.error,
++    });
++  }
++  record({
++    sessionId,
++    loadedAt: new Date().toISOString(),
++    extensions: summaries,
++    unmatched: [...ids].filter((id) => !matched.has(id)).sort(),
++    problems,
++  });
++  if (droppedPaths.size === 0 && problems.length === 0) return base;
++  // PI WEB applies providers from its daemon-wide baseline anyway; dropping the
++  // queued registrations keeps this load consistent with the filtered set.
++  const runtime = base.runtime;
++  const keep = (registration: { extensionPath: string }) => !droppedPaths.has(registration.extensionPath);
++  if (Array.isArray(runtime.pendingProviderRegistrations)) {
++    runtime.pendingProviderRegistrations = runtime.pendingProviderRegistrations.filter(keep);
++  }
++  if (Array.isArray(runtime.pendingNativeProviderRegistrations)) {
++    runtime.pendingNativeProviderRegistrations = runtime.pendingNativeProviderRegistrations.filter(keep);
++  }
++  if (Array.isArray(runtime.pendingVirtualModelRegistrations)) {
++    runtime.pendingVirtualModelRegistrations = runtime.pendingVirtualModelRegistrations.filter(keep);
++  }
++  return {
++    ...base,
++    extensions: kept,
++    errors: base.errors.filter((error) => !droppedPaths.has(error.path)),
++    warnings: [
++      ...(base.warnings ?? []).filter((warning) => !droppedPaths.has(warning.path)),
++      ...problems.map((warning) => ({ path: SESSION_EXTENSION_FILTER_NAMESPACE, warning })),
++    ],
++  };
++}
++
++/** Publish the in-process hook for the session-settings plugin. The latest service wins. */
++export function installSessionExtensionFilterHook(reload: (sessionId: string) => Promise<SessionReloadOutcome>): void {
++  const hook: SessionExtensionFilterHookV1 = Object.freeze({
++    version: 1,
++    namespace: SESSION_EXTENSION_FILTER_NAMESPACE,
++    list: (sessionId: string) => snapshots.get(sessionId),
++    reload,
++  });
++  Object.defineProperty(globalThis, SESSION_EXTENSION_FILTER_HOOK, { value: hook, configurable: true, writable: false, enumerable: false });
++}
