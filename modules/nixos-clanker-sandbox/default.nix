@@ -6,7 +6,7 @@ let
     qmd = pkgs.callPackage ./pi-code-modules/qmd.nix { };
     excel-mcp-server = pkgs.callPackage ./pi-code-modules/excel-mcp-server.nix { };
     pi-web = unstablePkgs.callPackage ./pi-code-modules/pi-web.nix { };
-    piweb-extensions = unstablePkgs.callPackage ./pi-code-modules/pi-web-plugins/default.nix {inherit pi-web;};
+    piweb-extensions = unstablePkgs.callPackage ./pi-code-modules/pi-web-plugins/default.nix { inherit pi-web; };
     pi-extensions = unstablePkgs.callPackage ./pi-code-modules/pi-extensions/pi-extensions.nix { };
   };
 in

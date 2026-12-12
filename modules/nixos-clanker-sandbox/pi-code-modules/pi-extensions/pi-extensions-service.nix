@@ -10,7 +10,8 @@
 # directory (hand-made links, plain directories) is left alone.
 let
   cfg = config.services.piExtensions;
-in {
+in
+{
   options.services.piExtensions = {
     enable = lib.mkEnableOption "pi extensions linked into the user's ~/.pi/agent/extensions";
 

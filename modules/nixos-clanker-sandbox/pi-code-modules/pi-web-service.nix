@@ -5,7 +5,8 @@ let
   pluginName = pkg: pkg.piWebPluginName or (lib.getName pkg);
   pluginNames = map pluginName cfg.plugins;
   pluginDir = "${cfg.dataDir}/plugins";
-in {
+in
+{
   options.services.piweb = {
     enable = lib.mkEnableOption "Pi coding agent web ui";
     package = lib.mkOption {
