@@ -3,7 +3,6 @@
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
 
-  boot.initrd.systemd.enable = true;
   boot.plymouth.enable = true;
   boot.kernelParams = [ "quiet" ];
   # Workaround for https://github.com/NixOS/nixpkgs/issues/266804

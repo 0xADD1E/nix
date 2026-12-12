@@ -10,6 +10,7 @@
 
   programs.nushell = {
     enable = true;
+    loadSessionVariables = true;
     settings = {
       show_banner = false;
       use_kitty_protocol = true;

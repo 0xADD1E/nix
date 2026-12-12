@@ -1,8 +1,8 @@
 { config, pkgs, ... }: {
-  imports = [ ./patched_xone.nix ];
   services.xserver.videoDrivers = [ "nvidia" ];
   hardware = {
     steam-hardware.enable = true;
+    xone.enable = true;
 
     graphics.enable = true;
     nvidia = {

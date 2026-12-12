@@ -28,7 +28,6 @@
     alsa.enable = true;
     alsa.support32Bit = true;
     pulse.enable = true;
-    jack.enable = true;
 
     raopOpenFirewall = true;
     #extraConfig.pipewire = {
@@ -86,9 +85,11 @@
     enable = true;
     nssmdns4 = true;
     nssmdns6 = true;
-    publish.workstation = true;
-    publish.userServices = true;
-    publish.addresses = true;
+    settings.publish = {
+      publish-workstation = true;
+      publish-addresses = true;
+      disable-user-service-publishing = false;
+    };
   };
 
   services.earlyoom = {
@@ -106,10 +107,8 @@
     openFirewall = true;
     useRoutingFeatures = "client";
   };
-  hardware.logitech.wireless = {
-    enable = true;
-    enableGraphical = true;
-  };
+  hardware.logitech.wireless.enable = true;
+  programs.solaar.enable = true;
   services.cockpit = {
     enable = true;
     allowed-origins = [ "localhost" ];
@@ -136,7 +135,7 @@
 
   services.pcscd = {
     enable = true;
-    plugins = [ pkgs.ccid pkgs.pcsc-cyberjack pkgs.pcsc-safenet ];
+    plugins = [ pkgs.ccid pkgs.pcsc-cyberjack ] ++ lib.optional pkgs.stdenv.hostPlatform.isx86_64 pkgs.pcsc-safenet;
   };
 
 }

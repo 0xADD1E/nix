@@ -7,7 +7,6 @@
     (aspellWithDicts (d: [
       d.cs
       d.en
-      d.en-computers
     ]))
     curlFull
     dust
