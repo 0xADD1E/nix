@@ -18,4 +18,27 @@
       ${pkgs.kmod}/bin/modprobe i2c_hid_acpi
     '')
   ];
+  # NPU Support
+  services.udev.extraRules = ''
+    # AMD NPU (amdxdna) — accel subsystem
+    SUBSYSTEM=="accel", DRIVERS=="amdxdna", GROUP="video", MODE="0660"
+    # AMD NPU — misc device fallback
+    KERNEL=="accel*", SUBSYSTEM=="misc", ATTRS{driver}=="amdxdna", GROUP="video", MODE="0660"
+  '';
+
+  # PAM limits — unlimited memlock for NPU buffer allocation (video/render groups)
+  security.pam.loginLimits = [
+    {
+      domain = "@video";
+      type = "-";
+      item = "memlock";
+      value = "unlimited";
+    }
+    {
+      domain = "@render";
+      type = "-";
+      item = "memlock";
+      value = "unlimited";
+    }
+  ];
 }

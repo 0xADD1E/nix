@@ -1,6 +1,6 @@
 {}: {
   description = "Karolina Liskova";
-  extraGroups = [ "networkmanager" "wheel" "docker" "libvirtd" ];
+  extraGroups = [ "networkmanager" "wheel" "docker" "libvirtd" "video" ];
   homeModule = { lib, config, osConfig, ... }:
     let
       allFlags = osConfig.home-manager-custom.homeModuleFlags;
