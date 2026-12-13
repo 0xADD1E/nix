@@ -8,7 +8,7 @@
       userSettings = {
         # Updates
         "extensions.autoCheckUpdates" = false;
-        "extensions.autoUpdate" = false;
+        "extensions.autoUpdate" = "off";
         "update.mode" = "none";
         # Colours and Interface
         "window.titleBarStyle" = "custom";
