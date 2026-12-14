@@ -14,6 +14,7 @@
     mosh
     nmap
     pv
+    rom
     rsync
     rclone
     ripgrep
